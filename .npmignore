@@ -1,0 +1,10 @@
+src/
+tests/
+coverage/
+.env
+.env.example
+vitest.config.ts
+tsconfig.json
+.gitignore
+*.log
+.DS_Store

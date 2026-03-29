@@ -1,0 +1,609 @@
+/**
+ * ScanEngineModule — wraps ctem-backend scan APIs.
+ *
+ * Tools: 15 (scan CRUD, CVE scanner, scan schedules)
+ */
+
+import { z } from 'zod';
+import {
+  type CapabilityModule,
+  type ToolDef,
+  textResult,
+  formatTable,
+} from '../base.js';
+import type { UtemApiClient } from '../../core/api-client.js';
+import type { JobManager } from '../../core/job-manager.js';
+import type {
+  Scan,
+  ScanResult,
+  ScanModule,
+  ScanSchedule,
+  CVE,
+} from '../../types/utem.js';
+import type { PaginatedResponse } from '../../types/common.js';
+
+// ---------------------------------------------------------------------------
+// Input schemas
+// ---------------------------------------------------------------------------
+
+const StartScanInput = z.object({
+  target: z.string().describe('Target host, IP, or domain to scan'),
+  scan_type: z.string().optional().describe('Scan type (e.g. full, quick, passive)'),
+  modules: z.array(z.string()).optional().describe('Specific scanner modules to run'),
+});
+
+const ListScansInput = z.object({
+  page: z.number().optional().default(1).describe('Page number'),
+  page_size: z.number().optional().default(20).describe('Items per page'),
+  status_filter: z.string().optional().describe('Filter by status (running, completed, failed)'),
+});
+
+const ScanIdInput = z.object({
+  scan_id: z.string().describe('Scan ID'),
+});
+
+const GetScanResultsInput = z.object({
+  scan_id: z.string().describe('Scan ID'),
+  severity_filter: z.string().optional().describe('Filter findings by severity (critical, high, medium, low)'),
+});
+
+const GetScanLogsInput = z.object({
+  scan_id: z.string().describe('Scan ID'),
+  tail: z.number().optional().describe('Number of recent log lines to return'),
+});
+
+const StartCveScanInput = z.object({
+  targets: z.array(z.string()).describe('List of targets to scan for CVEs'),
+});
+
+const SearchCvesInput = z.object({
+  query: z.string().describe('Search query (CVE ID, keyword, product name)'),
+  severity: z.string().optional().describe('Filter by severity (critical, high, medium, low)'),
+  year: z.number().optional().describe('Filter by CVE year'),
+});
+
+const CveIdInput = z.object({
+  cve_id: z.string().describe('CVE identifier (e.g. CVE-2024-1234)'),
+});
+
+const CreateScheduleInput = z.object({
+  target: z.string().describe('Target host, IP, or domain'),
+  cron: z.string().describe('Cron expression for schedule (e.g. "0 2 * * *")'),
+  modules: z.array(z.string()).optional().describe('Scanner modules to run on schedule'),
+});
+
+// ---------------------------------------------------------------------------
+// Tool definitions
+// ---------------------------------------------------------------------------
+
+const TOOLS: ToolDef[] = [
+  {
+    name: 'utem_start_scan',
+    title: 'Start Scan',
+    description:
+      'Start a new security scan against a target. Returns the scan ID for tracking progress.',
+    inputSchema: StartScanInput,
+  },
+  {
+    name: 'utem_list_scans',
+    title: 'List Scans',
+    description:
+      'List all scans with pagination and optional status filtering.',
+    inputSchema: ListScansInput,
+  },
+  {
+    name: 'utem_get_scan_status',
+    title: 'Get Scan Status',
+    description:
+      'Get the current status and progress of a scan.',
+    inputSchema: ScanIdInput,
+  },
+  {
+    name: 'utem_get_scan_results',
+    title: 'Get Scan Results',
+    description:
+      'Get the full results and findings of a completed scan, optionally filtered by severity.',
+    inputSchema: GetScanResultsInput,
+  },
+  {
+    name: 'utem_stop_scan',
+    title: 'Stop Scan',
+    description:
+      'Stop a running scan. The scan will be marked as cancelled.',
+    inputSchema: ScanIdInput,
+  },
+  {
+    name: 'utem_delete_scan',
+    title: 'Delete Scan',
+    description:
+      'Delete a scan and its results permanently.',
+    inputSchema: ScanIdInput,
+  },
+  {
+    name: 'utem_get_scan_logs',
+    title: 'Get Scan Logs',
+    description:
+      'Get scanner output logs for a scan. Useful for debugging or monitoring progress.',
+    inputSchema: GetScanLogsInput,
+  },
+  {
+    name: 'utem_get_scan_live_activity',
+    title: 'Get Scan Live Activity',
+    description:
+      'Get real-time activity feed for a running scan (discovered hosts, open ports, findings).',
+    inputSchema: ScanIdInput,
+  },
+  {
+    name: 'utem_list_scan_modules',
+    title: 'List Scan Modules',
+    description:
+      'List all available scanner modules and their capabilities.',
+    inputSchema: z.object({}),
+  },
+  {
+    name: 'utem_start_cve_scan',
+    title: 'Start CVE Scan',
+    description:
+      'Start a CVE vulnerability scan against one or more targets.',
+    inputSchema: StartCveScanInput,
+  },
+  {
+    name: 'utem_search_cves',
+    title: 'Search CVEs',
+    description:
+      'Search the CVE database by keyword, severity, or year.',
+    inputSchema: SearchCvesInput,
+  },
+  {
+    name: 'utem_get_cve_details',
+    title: 'Get CVE Details',
+    description:
+      'Get full details for a specific CVE including CVSS score, affected products, and references.',
+    inputSchema: CveIdInput,
+  },
+  {
+    name: 'utem_sync_cve_database',
+    title: 'Sync CVE Database',
+    description:
+      'Trigger a sync of the local CVE database with upstream NVD/MITRE feeds.',
+    inputSchema: z.object({}),
+  },
+  {
+    name: 'utem_create_scan_schedule',
+    title: 'Create Scan Schedule',
+    description:
+      'Create a recurring scan schedule with a cron expression.',
+    inputSchema: CreateScheduleInput,
+  },
+  {
+    name: 'utem_list_scan_schedules',
+    title: 'List Scan Schedules',
+    description:
+      'List all configured scan schedules.',
+    inputSchema: z.object({}),
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Module implementation
+// ---------------------------------------------------------------------------
+
+export class ScanEngineModule implements CapabilityModule {
+  readonly name = 'scan-engine';
+  readonly description =
+    'Security scanning — start/stop/monitor scans, CVE lookups, scan scheduling';
+
+  private client!: UtemApiClient;
+  private jobManager!: JobManager;
+
+  initialize(client: UtemApiClient, jobManager: JobManager): void {
+    this.client = client;
+    this.jobManager = jobManager;
+  }
+
+  getTools(): ToolDef[] {
+    return TOOLS;
+  }
+
+  async handleToolCall(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    switch (toolName) {
+      case 'utem_start_scan':
+        return this.startScan(args as z.infer<typeof StartScanInput>);
+      case 'utem_list_scans':
+        return this.listScans(args as z.infer<typeof ListScansInput>);
+      case 'utem_get_scan_status':
+        return this.getScanStatus(args as z.infer<typeof ScanIdInput>);
+      case 'utem_get_scan_results':
+        return this.getScanResults(args as z.infer<typeof GetScanResultsInput>);
+      case 'utem_stop_scan':
+        return this.stopScan(args as z.infer<typeof ScanIdInput>);
+      case 'utem_delete_scan':
+        return this.deleteScan(args as z.infer<typeof ScanIdInput>);
+      case 'utem_get_scan_logs':
+        return this.getScanLogs(args as z.infer<typeof GetScanLogsInput>);
+      case 'utem_get_scan_live_activity':
+        return this.getScanLiveActivity(args as z.infer<typeof ScanIdInput>);
+      case 'utem_list_scan_modules':
+        return this.listScanModules();
+      case 'utem_start_cve_scan':
+        return this.startCveScan(args as z.infer<typeof StartCveScanInput>);
+      case 'utem_search_cves':
+        return this.searchCves(args as z.infer<typeof SearchCvesInput>);
+      case 'utem_get_cve_details':
+        return this.getCveDetails(args as z.infer<typeof CveIdInput>);
+      case 'utem_sync_cve_database':
+        return this.syncCveDatabase();
+      case 'utem_create_scan_schedule':
+        return this.createScanSchedule(args as z.infer<typeof CreateScheduleInput>);
+      case 'utem_list_scan_schedules':
+        return this.listScanSchedules();
+      default:
+        return textResult(`Unknown tool: ${toolName}`, true);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Scan CRUD
+  // -------------------------------------------------------------------------
+
+  private async startScan(
+    input: z.infer<typeof StartScanInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const scan = await this.client.post<Scan>('/api/v1/scans/start', {
+      target: input.target,
+      scan_type: input.scan_type,
+      modules: input.modules,
+    });
+
+    this.jobManager.startJob(scan.id, 'scan');
+
+    const lines = [
+      `## Scan Started`,
+      '',
+      `| Field | Value |`,
+      `| --- | --- |`,
+      `| **Scan ID** | \`${scan.id}\` |`,
+      `| **Target** | ${scan.target} |`,
+      `| **Status** | ${scan.status} |`,
+      scan.scan_type ? `| **Type** | ${scan.scan_type} |` : null,
+      scan.modules?.length
+        ? `| **Modules** | ${scan.modules.join(', ')} |`
+        : null,
+      '',
+      `Use \`utem_get_scan_status\` to check progress.`,
+    ];
+
+    return textResult(lines.filter(Boolean).join('\n'));
+  }
+
+  private async listScans(
+    input: z.infer<typeof ListScansInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const params: Record<string, unknown> = {
+      page: input.page ?? 1,
+      page_size: input.page_size ?? 20,
+    };
+    if (input.status_filter) params.status_filter = input.status_filter;
+
+    const data = await this.client.get<PaginatedResponse<Scan>>(
+      '/api/v1/scans',
+      params,
+    );
+
+    if (!data.items.length) {
+      return textResult('No scans found.');
+    }
+
+    const table = formatTable(
+      ['ID', 'Target', 'Status', 'Type', 'Findings', 'Created'],
+      data.items.map((s) => [
+        s.id,
+        s.target,
+        s.status,
+        s.scan_type ?? '-',
+        s.findings_count ?? 0,
+        s.created_at,
+      ]),
+    );
+
+    return textResult(
+      `## Scans (page ${data.page}/${Math.ceil(data.total / data.page_size)})\n\n${table}\n\nTotal: ${data.total}`,
+    );
+  }
+
+  private async getScanStatus(
+    input: z.infer<typeof ScanIdInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const scan = await this.client.get<Scan>(
+      `/api/v1/scans/${input.scan_id}/status`,
+    );
+
+    const lines = [
+      `## Scan Status`,
+      '',
+      `| Field | Value |`,
+      `| --- | --- |`,
+      `| **Scan ID** | \`${scan.id}\` |`,
+      `| **Target** | ${scan.target} |`,
+      `| **Status** | ${scan.status} |`,
+      `| **Progress** | ${scan.progress ?? 0}% |`,
+      scan.findings_count != null
+        ? `| **Findings** | ${scan.findings_count} |`
+        : null,
+      scan.updated_at ? `| **Updated** | ${scan.updated_at} |` : null,
+    ];
+
+    return textResult(lines.filter(Boolean).join('\n'));
+  }
+
+  private async getScanResults(
+    input: z.infer<typeof GetScanResultsInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const params: Record<string, unknown> = {};
+    if (input.severity_filter) params.severity_filter = input.severity_filter;
+
+    const result = await this.client.get<ScanResult>(
+      `/api/v1/scans/${input.scan_id}`,
+      params,
+    );
+
+    const summaryLines = Object.entries(result.summary || {}).map(
+      ([k, v]) => `- **${k}**: ${v}`,
+    );
+
+    let findingsTable = 'No findings.';
+    if (result.findings.length) {
+      findingsTable = formatTable(
+        ['ID', 'Type', 'Module', 'Severity'],
+        result.findings.map((f) => [f.id, f.type, f.module, f.severity ?? '-']),
+      );
+    }
+
+    return textResult(
+      [
+        `## Scan Results — \`${result.scan_id}\``,
+        '',
+        '### Summary',
+        ...summaryLines,
+        '',
+        '### Findings',
+        findingsTable,
+      ].join('\n'),
+    );
+  }
+
+  private async stopScan(
+    input: z.infer<typeof ScanIdInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    await this.client.post(`/api/v1/scans/${input.scan_id}/stop`);
+    return textResult(`Scan \`${input.scan_id}\` has been stopped.`);
+  }
+
+  private async deleteScan(
+    input: z.infer<typeof ScanIdInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    await this.client.delete(`/api/v1/scans/${input.scan_id}`);
+    return textResult(`Scan \`${input.scan_id}\` has been deleted.`);
+  }
+
+  private async getScanLogs(
+    input: z.infer<typeof GetScanLogsInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const params: Record<string, unknown> = {};
+    if (input.tail != null) params.tail = input.tail;
+
+    const data = await this.client.get<{ logs: string[] }>(
+      `/api/v1/scans/${input.scan_id}/logs`,
+      params,
+    );
+
+    if (!data.logs?.length) {
+      return textResult(`No logs available for scan \`${input.scan_id}\`.`);
+    }
+
+    return textResult(
+      `## Scan Logs — \`${input.scan_id}\`\n\n\`\`\`\n${data.logs.join('\n')}\n\`\`\``,
+    );
+  }
+
+  private async getScanLiveActivity(
+    input: z.infer<typeof ScanIdInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.get<{
+      activities: { timestamp: string; type: string; message: string }[];
+    }>(`/api/v1/scans/${input.scan_id}/live-activity`);
+
+    if (!data.activities?.length) {
+      return textResult(`No live activity for scan \`${input.scan_id}\`.`);
+    }
+
+    const table = formatTable(
+      ['Time', 'Type', 'Message'],
+      data.activities.map((a) => [a.timestamp, a.type, a.message]),
+    );
+
+    return textResult(`## Live Activity — \`${input.scan_id}\`\n\n${table}`);
+  }
+
+  private async listScanModules(): Promise<
+    import('../../types/mcp.js').CallToolResult
+  > {
+    const modules = await this.client.get<ScanModule[]>(
+      '/api/v1/scans/modules',
+    );
+
+    if (!modules.length) {
+      return textResult('No scanner modules available.');
+    }
+
+    const table = formatTable(
+      ['Name', 'Category', 'Description'],
+      modules.map((m) => [m.name, m.category, m.description]),
+    );
+
+    return textResult(`## Scanner Modules\n\n${table}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // CVE Scanner
+  // -------------------------------------------------------------------------
+
+  private async startCveScan(
+    input: z.infer<typeof StartCveScanInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const result = await this.client.post<{ scan_id: string; status: string }>(
+      '/api/v1/cve-scanner/scans',
+      { targets: input.targets },
+    );
+
+    this.jobManager.startJob(result.scan_id, 'cve-scan');
+
+    return textResult(
+      [
+        `## CVE Scan Started`,
+        '',
+        `| Field | Value |`,
+        `| --- | --- |`,
+        `| **Scan ID** | \`${result.scan_id}\` |`,
+        `| **Status** | ${result.status} |`,
+        `| **Targets** | ${input.targets.join(', ')} |`,
+        '',
+        `Use \`utem_get_scan_status\` to track progress.`,
+      ].join('\n'),
+    );
+  }
+
+  private async searchCves(
+    input: z.infer<typeof SearchCvesInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{ cves: CVE[] }>(
+      '/api/v1/cve-scanner/cves/search',
+      {
+        query: input.query,
+        severity: input.severity,
+        year: input.year,
+      },
+    );
+
+    if (!data.cves?.length) {
+      return textResult(`No CVEs found for query: "${input.query}"`);
+    }
+
+    const table = formatTable(
+      ['CVE ID', 'Severity', 'CVSS', 'Published', 'Description'],
+      data.cves.map((c) => [
+        c.cve_id,
+        c.severity,
+        c.cvss_score,
+        c.published_date,
+        c.description.length > 80
+          ? c.description.slice(0, 77) + '...'
+          : c.description,
+      ]),
+    );
+
+    return textResult(
+      `## CVE Search Results — "${input.query}"\n\n${table}\n\nFound ${data.cves.length} CVE(s).`,
+    );
+  }
+
+  private async getCveDetails(
+    input: z.infer<typeof CveIdInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const cve = await this.client.get<CVE>(
+      `/api/v1/cve-scanner/cves/${input.cve_id}`,
+    );
+
+    const lines = [
+      `## ${cve.cve_id}`,
+      '',
+      `| Field | Value |`,
+      `| --- | --- |`,
+      `| **Severity** | ${cve.severity} |`,
+      `| **CVSS Score** | ${cve.cvss_score} |`,
+      `| **Published** | ${cve.published_date} |`,
+      '',
+      `### Description`,
+      cve.description,
+    ];
+
+    if (cve.affected_products?.length) {
+      lines.push('', '### Affected Products');
+      cve.affected_products.forEach((p) => lines.push(`- ${p}`));
+    }
+
+    return textResult(lines.join('\n'));
+  }
+
+  private async syncCveDatabase(): Promise<
+    import('../../types/mcp.js').CallToolResult
+  > {
+    const result = await this.client.post<{
+      status: string;
+      message?: string;
+    }>('/api/v1/cve-scanner/sync');
+
+    return textResult(
+      `## CVE Database Sync\n\n**Status**: ${result.status}\n${result.message ? `\n${result.message}` : ''}`,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Scan Schedules
+  // -------------------------------------------------------------------------
+
+  private async createScanSchedule(
+    input: z.infer<typeof CreateScheduleInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const schedule = await this.client.post<ScanSchedule>(
+      '/api/v1/scan-schedules',
+      {
+        target: input.target,
+        cron: input.cron,
+        modules: input.modules,
+      },
+    );
+
+    return textResult(
+      [
+        `## Scan Schedule Created`,
+        '',
+        `| Field | Value |`,
+        `| --- | --- |`,
+        `| **Schedule ID** | \`${schedule.id}\` |`,
+        `| **Target** | ${schedule.target} |`,
+        `| **Cron** | \`${schedule.cron}\` |`,
+        `| **Modules** | ${schedule.modules?.join(', ') || 'all'} |`,
+        `| **Enabled** | ${schedule.enabled} |`,
+      ].join('\n'),
+    );
+  }
+
+  private async listScanSchedules(): Promise<
+    import('../../types/mcp.js').CallToolResult
+  > {
+    const schedules = await this.client.get<ScanSchedule[]>(
+      '/api/v1/scan-schedules',
+    );
+
+    if (!schedules.length) {
+      return textResult('No scan schedules configured.');
+    }
+
+    const table = formatTable(
+      ['ID', 'Target', 'Cron', 'Modules', 'Enabled'],
+      schedules.map((s) => [
+        s.id,
+        s.target,
+        s.cron,
+        s.modules?.join(', ') || 'all',
+        s.enabled ? 'Yes' : 'No',
+      ]),
+    );
+
+    return textResult(`## Scan Schedules\n\n${table}`);
+  }
+}
