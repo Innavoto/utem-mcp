@@ -32,6 +32,12 @@ const StartScanInput = z.object({
   modules: z.array(z.string()).optional().describe('Specific scanner modules to run'),
 });
 
+const OrchestratedScanInput = z.object({
+  target: z.string().describe('Domain, IP, or URL to scan'),
+  scan_type: z.string().optional().default('full').describe('full, quick, or passive'),
+  tools: z.array(z.string()).optional().describe('Specific tools to run (omit for all): nmap, nuclei, testssl, nikto, whatweb, subfinder, whois, dig, dnsenum'),
+});
+
 const ListScansInput = z.object({
   page: z.number().optional().default(1).describe('Page number'),
   page_size: z.number().optional().default(20).describe('Items per page'),
@@ -182,6 +188,20 @@ const TOOLS: ToolDef[] = [
       'List all configured scan schedules.',
     inputSchema: z.object({}),
   },
+  {
+    name: 'utem_orchestrated_scan',
+    title: 'Orchestrated Multi-Tool Scan',
+    description:
+      'Run a coordinated multi-tool security scan (nmap + nuclei + testssl + nikto + whatweb + subfinder + header analysis) against a target. Returns unified findings sorted by severity.',
+    inputSchema: OrchestratedScanInput,
+  },
+  {
+    name: 'utem_list_scan_tools',
+    title: 'List Available Scan Tools',
+    description:
+      'List all available security scan tools and check if they are reachable.',
+    inputSchema: z.object({}),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -240,6 +260,10 @@ export class ScanEngineModule implements CapabilityModule {
         return this.createScanSchedule(args as z.infer<typeof CreateScheduleInput>);
       case 'utem_list_scan_schedules':
         return this.listScanSchedules();
+      case 'utem_orchestrated_scan':
+        return this.orchestratedScan(args as z.infer<typeof OrchestratedScanInput>);
+      case 'utem_list_scan_tools':
+        return this.listScanTools();
       default:
         return textResult(`Unknown tool: ${toolName}`, true);
     }
@@ -479,34 +503,39 @@ export class ScanEngineModule implements CapabilityModule {
   private async searchCves(
     input: z.infer<typeof SearchCvesInput>,
   ): Promise<import('../../types/mcp.js').CallToolResult> {
-    const data = await this.client.post<{ cves: CVE[] }>(
-      '/api/v1/cve-scanner/cves/search',
-      {
-        query: input.query,
-        severity: input.severity,
-        year: input.year,
-      },
+    // Backend uses GET /cve-scanner/cves with query params (not POST /search)
+    const params: Record<string, unknown> = {
+      search: input.query,
+      page: 1,
+      page_size: 20,
+    };
+    if (input.severity) params.severity = input.severity;
+
+    const data = await this.client.get<{ items: CVE[]; total: number }>(
+      '/api/v1/cve-scanner/cves',
+      params,
     );
 
-    if (!data.cves?.length) {
+    const cves = data.items || [];
+    if (!cves.length) {
       return textResult(`No CVEs found for query: "${input.query}"`);
     }
 
     const table = formatTable(
       ['CVE ID', 'Severity', 'CVSS', 'Published', 'Description'],
-      data.cves.map((c) => [
+      cves.map((c) => [
         c.cve_id,
         c.severity,
         c.cvss_score,
         c.published_date,
-        c.description.length > 80
+        (c.description || '').length > 80
           ? c.description.slice(0, 77) + '...'
           : c.description,
       ]),
     );
 
     return textResult(
-      `## CVE Search Results — "${input.query}"\n\n${table}\n\nFound ${data.cves.length} CVE(s).`,
+      `## CVE Search Results — "${input.query}"\n\n${table}\n\nFound ${cves.length} of ${data.total} CVE(s).`,
     );
   }
 
@@ -605,5 +634,87 @@ export class ScanEngineModule implements CapabilityModule {
     );
 
     return textResult(`## Scan Schedules\n\n${table}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // Orchestrated Multi-Tool Scan
+  // -------------------------------------------------------------------------
+
+  private async orchestratedScan(
+    input: z.infer<typeof OrchestratedScanInput>,
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const result = await this.client.post<Record<string, unknown>>(
+      '/api/v1/orchestrator/scan',
+      {
+        target: input.target,
+        scan_type: input.scan_type || 'full',
+        tools: input.tools,
+      },
+    );
+
+    // Format a human-readable summary
+    const summary = result.summary as Record<string, number> | undefined;
+    const findings = result.findings as Array<Record<string, string>> | undefined;
+    const toolResults = result.tool_results as Array<Record<string, unknown>> | undefined;
+
+    let text = `## Orchestrated Scan: ${input.target}\n\n`;
+    text += `**Status:** ${result.status} | **Duration:** ${result.duration_ms}ms | **Type:** ${input.scan_type || 'full'}\n\n`;
+
+    if (summary) {
+      text += `### Summary\n`;
+      text += `- Total findings: ${summary.total_findings}\n`;
+      text += `- Critical: ${summary.critical} | High: ${summary.high} | Medium: ${summary.medium} | Low: ${summary.low} | Info: ${summary.info}\n`;
+      text += `- Tools run: ${summary.tools_run} | Succeeded: ${summary.tools_succeeded} | Failed: ${summary.tools_failed}\n\n`;
+    }
+
+    if (toolResults?.length) {
+      text += `### Tool Results\n`;
+      for (const tr of toolResults) {
+        const status = tr.status === 'success' ? '✅' : tr.status === 'error' ? '❌' : '⏭️';
+        text += `${status} **${tr.tool}** (${tr.status}) — ${tr.duration_ms || 0}ms\n`;
+      }
+      text += '\n';
+    }
+
+    if (findings?.length) {
+      text += `### Findings\n\n`;
+      const findingTable = formatTable(
+        ['Severity', 'Title', 'Source', 'Category'],
+        findings.slice(0, 50).map((f) => [
+          f.severity,
+          f.title,
+          f.source,
+          f.category || '-',
+        ]),
+      );
+      text += findingTable;
+    }
+
+    return textResult(text);
+  }
+
+  private async listScanTools(): Promise<
+    import('../../types/mcp.js').CallToolResult
+  > {
+    const result = await this.client.get<Record<string, unknown>>(
+      '/api/v1/orchestrator/tools',
+    );
+
+    const tools = result.tools as Array<Record<string, unknown>> | undefined;
+    if (!tools?.length) {
+      return textResult('No scan tools available.');
+    }
+
+    const table = formatTable(
+      ['Tool', 'Description', 'Available', 'Source'],
+      tools.map((t) => [
+        String(t.name),
+        String(t.description),
+        t.available ? '✅' : '❌',
+        String(t.source),
+      ]),
+    );
+
+    return textResult(`## Available Scan Tools\n\n**Kali MCP:** ${result.kali_mcp_status}\n\n${table}`);
   }
 }
