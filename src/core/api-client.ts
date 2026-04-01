@@ -19,8 +19,10 @@ export class UtemApiClient {
   private cache: CacheLayer;
   private rateLimiter: RateLimiter;
   private apiPathPrefix: string;
+  private config: ServerConfig;
 
   constructor(config: ServerConfig) {
+    this.config = config;
     this.auth = new AuthManager(config);
     this.cache = new CacheLayer(config.cacheTtlSeconds);
     this.rateLimiter = new RateLimiter(config.rateLimitRpm);
@@ -79,7 +81,7 @@ export class UtemApiClient {
   async patch<T>(path: string, data?: unknown): Promise<T> {
     const url = this.rewritePath(path);
     this.cache.invalidate(`GET:${url}*`);
-    return this.request<T>({ method: 'PATCH', url: path, data });
+    return this.request<T>({ method: 'PATCH', url, data });
   }
 
   private async request<T>(config: AxiosRequestConfig, attempt = 1): Promise<T> {
@@ -100,12 +102,7 @@ export class UtemApiClient {
       // 401: try re-auth once
       if (status === 401 && attempt === 1) {
         logger.warn('Got 401, re-authenticating');
-        this.auth = new AuthManager(
-          // Force fresh auth by creating new manager
-          (this.http.defaults as { _config?: ServerConfig })._config!
-        );
-        // Actually we need to retry with the existing auth manager
-        // The AuthManager will handle token refresh on next getHeaders() call
+        this.auth = new AuthManager(this.config);
         return this.request<T>(config, attempt + 1);
       }
 
@@ -128,16 +125,24 @@ export class UtemApiClient {
         return this.request<T>(config, attempt + 1);
       }
 
-      // Build error message
-      const detail =
-        error.response?.data &&
-        typeof error.response.data === 'object' &&
-        'detail' in error.response.data
-          ? (error.response.data as { detail: string }).detail
-          : error.message;
+      // Build error message — always produce a readable string
+      let detail: string;
+      const data = error.response?.data;
+      if (data && typeof data === 'object' && 'detail' in data) {
+        const rawDetail = (data as { detail: unknown }).detail;
+        detail = typeof rawDetail === 'string'
+          ? rawDetail
+          : JSON.stringify(rawDetail);
+      } else if (data && typeof data === 'object') {
+        detail = JSON.stringify(data);
+      } else if (typeof data === 'string') {
+        detail = data;
+      } else {
+        detail = error.message;
+      }
 
       if (status === 401) throw new AuthError(detail);
-      throw new ApiError(detail, status || 0, error.response?.data);
+      throw new ApiError(detail, status || 0, data);
     }
   }
 
