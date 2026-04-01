@@ -15,6 +15,7 @@ const ALL_MODULES = [
   'compliance',
   'threat-intel',
   'platform-ops',
+  'agent-redteam',
 ] as const;
 
 const configSchema = z.object({

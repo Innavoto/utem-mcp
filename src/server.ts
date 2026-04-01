@@ -21,6 +21,7 @@ import { CloudAssetsModule } from './modules/cloud-assets/index.js';
 import { ComplianceModule } from './modules/compliance/index.js';
 import { ThreatIntelModule } from './modules/threat-intel/index.js';
 import { PlatformOpsModule } from './modules/platform-ops/index.js';
+import { AgentRedteamModule } from './modules/agent-redteam/index.js';
 
 const ALL_MODULE_FACTORIES: Record<string, () => import('./modules/base.js').CapabilityModule> = {
   'scan-engine': () => new ScanEngineModule(),
@@ -31,6 +32,7 @@ const ALL_MODULE_FACTORIES: Record<string, () => import('./modules/base.js').Cap
   'compliance': () => new ComplianceModule(),
   'threat-intel': () => new ThreatIntelModule(),
   'platform-ops': () => new PlatformOpsModule(),
+  'agent-redteam': () => new AgentRedteamModule(),
 };
 
 export function createServer(config: ServerConfig): McpServer {
