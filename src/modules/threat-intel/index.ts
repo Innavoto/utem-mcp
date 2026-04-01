@@ -165,47 +165,64 @@ export class ThreatIntelModule implements CapabilityModule {
 
       case 'utem_hunt_threats': {
         const { query, scope } = args as { query: string; scope?: string };
-        const result = await this.client.post<{ session_id: string; status: string; message: string }>(
-          '/api/v1/hunt-ai/hunt',
-          { query, ...(scope ? { scope } : {}) },
+        // Backend expects POST /hunt-ai/sessions with name + allowed_targets
+        const result = await this.client.post<{
+          session_id: string; name: string; status: string;
+          allowed_targets: string[]; mode: string; workflow: string;
+        }>(
+          '/api/v1/hunt-ai/sessions',
+          {
+            name: `Threat Hunt: ${query.slice(0, 60)}`,
+            allowed_targets: [scope || '*'],
+            mode: 'auto',
+            workflow: 'full_auto',
+          },
         );
         if (result.session_id) {
           this.jobs.startJob(result.session_id, 'threat-hunt');
         }
         return textResult(
-          `Threat hunt started:\n- Session ID: ${result.session_id}\n- Status: ${result.status}\n- ${result.message}`,
+          `Threat hunt session created:\n- Session ID: ${result.session_id}\n- Name: ${result.name}\n- Targets: ${(result.allowed_targets || []).join(', ')}\n- Mode: ${result.mode}\n\nUse \`utem_get_hunt_findings\` with this session_id to check results.`,
         );
       }
 
       case 'utem_get_hunt_findings': {
-        const { session_id } = args as { session_id?: string };
-        const params: Record<string, unknown> = {};
-        if (session_id) params.session_id = session_id;
+        const { session_id } = args as { session_id: string };
+        if (!session_id) {
+          return textResult('Error: session_id is required. Use utem_list_hunt_sessions to find available sessions.');
+        }
         const result = await this.client.get<{
-          findings: Array<{ id: string; type: string; severity: string; description: string; evidence: string }>;
-          session_id: string;
-          status: string;
-        }>('/api/v1/hunt-ai/findings', params);
-        if (!result.findings?.length) {
-          return textResult(`Hunt session ${result.session_id} (${result.status}): No findings yet.`);
+          items: Array<{ id: string; finding_type: string; severity: string; description: string; evidence: unknown }>;
+          total: number;
+        }>(`/api/v1/hunt-ai/sessions/${session_id}/findings`);
+        const findings = result.items || [];
+        if (!findings.length) {
+          return textResult(`Hunt session ${session_id}: No findings yet (${result.total} total).`);
         }
         const table = formatTable(
-          ['ID', 'Type', 'Severity', 'Description', 'Evidence'],
-          result.findings.map((f) => [f.id, f.type, f.severity, f.description, f.evidence]),
+          ['ID', 'Type', 'Severity', 'Description'],
+          findings.map((f) => [
+            f.id,
+            f.finding_type,
+            f.severity,
+            (f.description || '').length > 80 ? f.description.slice(0, 77) + '...' : f.description,
+          ]),
         );
-        return textResult(`Hunt Findings — session ${result.session_id} (${result.status}):\n\n${table}`);
+        return textResult(`Hunt Findings — session ${session_id} (${result.total} total):\n\n${table}`);
       }
 
       case 'utem_list_hunt_sessions': {
         const result = await this.client.get<{
-          sessions: Array<{ id: string; query: string; status: string; findings_count: number; created_at: string }>;
+          items: Array<{ session_id: string; name: string; status: string; mode: string; created_at: string }>;
+          total: number;
         }>('/api/v1/hunt-ai/sessions');
-        if (!result.sessions?.length) return textResult('No hunt sessions found.');
+        const sessions = result.items || [];
+        if (!sessions.length) return textResult('No hunt sessions found.');
         const table = formatTable(
-          ['ID', 'Query', 'Status', 'Findings', 'Created'],
-          result.sessions.map((s) => [s.id, s.query, s.status, s.findings_count, s.created_at]),
+          ['Session ID', 'Name', 'Status', 'Mode', 'Created'],
+          sessions.map((s) => [s.session_id, s.name, s.status, s.mode, s.created_at]),
         );
-        return textResult(`Hunt Sessions (${result.sessions.length}):\n\n${table}`);
+        return textResult(`Hunt Sessions (${result.total}):\n\n${table}`);
       }
 
       case 'utem_run_threat_correlation': {

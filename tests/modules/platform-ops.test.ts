@@ -115,37 +115,56 @@ describe('PlatformOpsModule', () => {
   // -----------------------------------------------------------------------
 
   describe('handleToolCall("utem_get_platform_health")', () => {
-    it('calls client.get with /api/v1/platform-health and returns health status', async () => {
-      (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        overall: 'healthy',
-        services: [
-          { name: 'ctem-backend', status: 'up', latency_ms: 12, uptime: '99.9%' },
-          { name: 'ctem-apm', status: 'up', latency_ms: 8, uptime: '99.8%' },
-        ],
-      });
+    it('calls client.get for summary and services, returns health status', async () => {
+      (client.get as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({
+          overall_status: 'operational',
+          services_up: 2,
+          services_down: 0,
+          services_degraded: 0,
+          pipelines: [],
+          integrations: [],
+        })
+        .mockResolvedValueOnce({
+          items: [
+            { name: 'ctem-backend', port: 8000, status: 'up', category: 'Core Platform', last_heartbeat: null },
+            { name: 'ctem-apm', port: 8003, status: 'up', category: 'Core Platform', last_heartbeat: null },
+          ],
+          total: 2,
+        });
 
       const result = await mod.handleToolCall('utem_get_platform_health', {});
 
       expect(client.get).toHaveBeenCalledWith('/api/v1/platform-health');
+      expect(client.get).toHaveBeenCalledWith('/api/v1/platform-health/services');
       expect(result.isError).toBeFalsy();
 
       const text = result.content[0].text as string;
       expect(text).toContain('Platform Health');
-      expect(text).toContain('healthy');
+      expect(text).toContain('OPERATIONAL');
       expect(text).toContain('ctem-backend');
       expect(text).toContain('ctem-apm');
     });
 
     it('handles empty services array gracefully', async () => {
-      (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        overall: 'degraded',
-        services: [],
-      });
+      (client.get as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({
+          overall_status: 'degraded',
+          services_up: 0,
+          services_down: 0,
+          services_degraded: 0,
+          pipelines: [],
+          integrations: [],
+        })
+        .mockResolvedValueOnce({
+          items: [],
+          total: 0,
+        });
 
       const result = await mod.handleToolCall('utem_get_platform_health', {});
 
       expect(result.isError).toBeFalsy();
-      expect(result.content[0].text).toContain('degraded');
+      expect(result.content[0].text).toContain('DEGRADED');
     });
   });
 

@@ -153,11 +153,12 @@ export class ApiSecurityModule implements CapabilityModule {
     switch (toolName) {
       case 'utem_create_api_target': {
         const { url, name } = args as { url: string; name: string };
-        const result = await this.client.post<{ id: string; name: string; url: string }>(
+        // Backend (ctem-apiwatch) expects field 'base_url', not 'url'
+        const result = await this.client.post<{ id: string; name: string; base_url: string; status: string }>(
           '/api/v1/api-security/targets',
-          { url, name },
+          { base_url: url, name },
         );
-        return textResult(`API target created:\n- ID: ${result.id}\n- Name: ${result.name}\n- URL: ${result.url}`);
+        return textResult(`API target created:\n- ID: ${result.id}\n- Name: ${result.name}\n- URL: ${result.base_url}\n- Status: ${result.status}`);
       }
 
       case 'utem_list_api_targets': {

@@ -79,7 +79,7 @@ describe('loadConfig', () => {
     const config = loadConfig();
 
     expect(config.enabledModules).toEqual([...ALL_MODULES]);
-    expect(config.enabledModules).toHaveLength(8);
+    expect(config.enabledModules).toHaveLength(ALL_MODULES.length);
   });
 
   it('validates base URL format (rejects non-URL)', () => {

@@ -87,11 +87,12 @@ describe('ApiSecurityModule', () => {
   // -----------------------------------------------------------------------
 
   describe('handleToolCall("utem_create_api_target")', () => {
-    it('calls client.post with url and name', async () => {
+    it('calls client.post with base_url and name', async () => {
       (client.post as ReturnType<typeof vi.fn>).mockResolvedValue({
         id: 'tgt-1',
         name: 'My API',
-        url: 'https://api.example.com',
+        base_url: 'https://api.example.com',
+        status: 'active',
       });
 
       const result = await mod.handleToolCall('utem_create_api_target', {
@@ -100,7 +101,7 @@ describe('ApiSecurityModule', () => {
       });
 
       expect(client.post).toHaveBeenCalledWith('/api/v1/api-security/targets', {
-        url: 'https://api.example.com',
+        base_url: 'https://api.example.com',
         name: 'My API',
       });
       expect(result.isError).toBeFalsy();

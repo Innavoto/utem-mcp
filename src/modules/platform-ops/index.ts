@@ -120,15 +120,29 @@ export class PlatformOpsModule implements CapabilityModule {
       }
 
       case 'utem_get_platform_health': {
-        const result = await this.client.get<{
-          services: Array<{ name: string; status: string; latency_ms: number; uptime: string }>;
-          overall: string;
+        // Backend returns {overall_status, services_up, services_down, pipelines, integrations}
+        const summary = await this.client.get<{
+          overall_status: string;
+          services_up: number;
+          services_down: number;
+          services_degraded: number;
+          pipelines: Array<{ name: string; status: string; metrics: Record<string, unknown> }>;
+          integrations: Array<{ name: string; connected: boolean }>;
         }>('/api/v1/platform-health');
-        const table = formatTable(
-          ['Service', 'Status', 'Latency (ms)', 'Uptime'],
-          (result.services || []).map((s) => [s.name, s.status, s.latency_ms, s.uptime]),
+        // Also fetch per-service health
+        const services = await this.client.get<{
+          items: Array<{ name: string; port: number; status: string; category: string; last_heartbeat: string | null }>;
+          total: number;
+        }>('/api/v1/platform-health/services');
+        const svcTable = formatTable(
+          ['Service', 'Port', 'Status', 'Category'],
+          (services.items || []).map((s) => [s.name, s.port, s.status === 'up' ? 'Healthy' : 'Down', s.category]),
         );
-        return textResult(`Platform Health: ${result.overall}\n\n${table}`);
+        const up = services.items?.filter((s) => s.status === 'up').length ?? summary.services_up;
+        const total = services.total ?? (summary.services_up + summary.services_down);
+        return textResult(
+          `Platform Health: ${summary.overall_status.toUpperCase()} — ${up}/${total} services healthy\n\n${svcTable}`,
+        );
       }
 
       case 'utem_list_notifications': {

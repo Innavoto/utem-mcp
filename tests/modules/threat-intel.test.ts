@@ -184,11 +184,14 @@ describe('ThreatIntelModule', () => {
   // -----------------------------------------------------------------------
 
   describe('handleToolCall("utem_hunt_threats")', () => {
-    it('calls client.post with /api/v1/hunt-ai/hunt and jobManager.startJob', async () => {
+    it('calls client.post with /api/v1/hunt-ai/sessions and jobManager.startJob', async () => {
       (client.post as ReturnType<typeof vi.fn>).mockResolvedValue({
         session_id: 'hunt-1',
-        status: 'running',
-        message: 'Hunting for lateral movement indicators',
+        name: 'Threat Hunt: Find lateral movement indicators',
+        status: 'active',
+        allowed_targets: ['network'],
+        mode: 'auto',
+        workflow: 'full_auto',
       });
 
       const result = await mod.handleToolCall('utem_hunt_threats', {
@@ -196,13 +199,15 @@ describe('ThreatIntelModule', () => {
         scope: 'network',
       });
 
-      expect(client.post).toHaveBeenCalledWith('/api/v1/hunt-ai/hunt', {
-        query: 'Find lateral movement indicators',
-        scope: 'network',
+      expect(client.post).toHaveBeenCalledWith('/api/v1/hunt-ai/sessions', {
+        name: 'Threat Hunt: Find lateral movement indicators',
+        allowed_targets: ['network'],
+        mode: 'auto',
+        workflow: 'full_auto',
       });
       expect(jobManager.startJob).toHaveBeenCalledWith('hunt-1', 'threat-hunt');
       expect(result.isError).toBeFalsy();
-      expect(result.content[0].text).toContain('Threat hunt started');
+      expect(result.content[0].text).toContain('Threat hunt session created');
       expect(result.content[0].text).toContain('hunt-1');
     });
   });
@@ -214,9 +219,10 @@ describe('ThreatIntelModule', () => {
   describe('handleToolCall("utem_list_hunt_sessions")', () => {
     it('calls client.get with /api/v1/hunt-ai/sessions', async () => {
       (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        sessions: [
-          { id: 'hunt-1', query: 'lateral movement', status: 'completed', findings_count: 5, created_at: '2026-03-20' },
+        items: [
+          { session_id: 'hunt-1', name: 'lateral movement hunt', status: 'completed', mode: 'auto', created_at: '2026-03-20' },
         ],
+        total: 1,
       });
 
       const result = await mod.handleToolCall('utem_list_hunt_sessions', {});
@@ -229,7 +235,8 @@ describe('ThreatIntelModule', () => {
 
     it('returns empty message when no sessions found', async () => {
       (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        sessions: [],
+        items: [],
+        total: 0,
       });
 
       const result = await mod.handleToolCall('utem_list_hunt_sessions', {});
