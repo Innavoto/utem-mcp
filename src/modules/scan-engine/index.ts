@@ -238,6 +238,29 @@ const TOOLS: ToolDef[] = [
       url: z.string().describe('Target URL for full assessment'),
     }),
   },
+  {
+    name: 'utem_register_target',
+    title: 'Register External Target',
+    description:
+      'Register an external website/API for security assessment. No credentials needed — just provide the URL and name.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL (e.g. https://example.com)'),
+      name: z.string().describe('Human-readable name for this target'),
+      organization: z.string().optional().describe('Organization that owns this target'),
+      industry: z.string().optional().describe('Industry (e.g. government, finance, healthcare)'),
+    }),
+  },
+  {
+    name: 'utem_generate_assessment_report',
+    title: 'Generate Assessment Report',
+    description:
+      'Generate a comprehensive security assessment report for an external target. Runs all scanners and produces a structured report with findings, risk rating, and prioritized recommendations.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to assess'),
+      target_name: z.string().optional().describe('Name of the target'),
+      organization: z.string().optional().describe('Organization name for the report'),
+    }),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -308,6 +331,10 @@ export class ScanEngineModule implements CapabilityModule {
         return this.detectWaf(args as { url: string });
       case 'utem_full_assessment':
         return this.fullAssessment(args as { url: string });
+      case 'utem_register_target':
+        return this.registerTarget(args as { url: string; name: string; organization?: string; industry?: string });
+      case 'utem_generate_assessment_report':
+        return this.generateReport(args as { url: string; target_name?: string; organization?: string });
       default:
         return textResult(`Unknown tool: ${toolName}`, true);
     }
@@ -874,6 +901,84 @@ export class ScanEngineModule implements CapabilityModule {
       `**WAF Detected: ${data.waf_name}** (Confidence: ${data.confidence})\n` +
       `**Block Behavior:** ${data.block_behavior}\n\n` +
       `### Evidence\n${evidenceList}${leakList}`,
+    );
+  }
+
+  private async registerTarget(
+    input: { url: string; name: string; organization?: string; industry?: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      id: string; url: string; name: string; organization: string; status: string; created_at: string;
+    }>('/api/v1/external-scan/targets', {
+      url: input.url,
+      name: input.name,
+      organization: input.organization || '',
+      industry: input.industry || '',
+    });
+    return textResult(
+      `External target registered:\n- ID: ${data.id}\n- Name: ${data.name}\n- URL: ${data.url}\n- Status: ${data.status}\n\nUse \`utem_generate_assessment_report\` to run a full assessment.`,
+    );
+  }
+
+  private async generateReport(
+    input: { url: string; target_name?: string; organization?: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      report_type: string;
+      generated_at: string;
+      target: { url: string; name: string; organization: string };
+      executive_summary: {
+        overall_risk: string;
+        total_findings: number;
+        severity_breakdown: Record<string, number>;
+        header_grade: string;
+        header_score: number;
+        technologies_detected: number;
+        eol_warnings: number;
+        waf_detected: boolean;
+        waf_name: string | null;
+      };
+      findings: Array<{ title: string; severity: string; detail: string; category: string; recommendation: string }>;
+      recommendations: Array<{ priority: number; title: string; detail: string; effort: string; impact: string }>;
+    }>('/api/v1/external-scan/report', {
+      url: input.url,
+      target_name: input.target_name || '',
+      organization: input.organization || '',
+    });
+
+    const es = data.executive_summary;
+    const findingsByCategory: Record<string, string[]> = {};
+    for (const f of data.findings) {
+      const cat = f.category || 'General';
+      if (!findingsByCategory[cat]) findingsByCategory[cat] = [];
+      findingsByCategory[cat].push(`  - [${f.severity}] ${f.title}`);
+    }
+
+    const findingsSection = Object.entries(findingsByCategory)
+      .map(([cat, items]) => `**${cat}**\n${items.join('\n')}`)
+      .join('\n\n');
+
+    const recsSection = data.recommendations
+      .map((r) => `${r.priority}. **${r.title}** (Effort: ${r.effort}, Impact: ${r.impact})\n   ${r.detail}`)
+      .join('\n');
+
+    return textResult(
+      `# Security Assessment Report — ${data.target.name || data.target.url}\n\n` +
+      `**Organization:** ${data.target.organization || 'N/A'}\n` +
+      `**Generated:** ${data.generated_at}\n\n` +
+      `## Executive Summary\n\n` +
+      `| Metric | Value |\n|--------|-------|\n` +
+      `| Overall Risk | **${es.overall_risk}** |\n` +
+      `| Total Findings | ${es.total_findings} |\n` +
+      `| Critical | ${es.severity_breakdown.CRITICAL || 0} |\n` +
+      `| High | ${es.severity_breakdown.HIGH || 0} |\n` +
+      `| Medium | ${es.severity_breakdown.MEDIUM || 0} |\n` +
+      `| Header Grade | ${es.header_grade} (${es.header_score}/100) |\n` +
+      `| Technologies | ${es.technologies_detected} |\n` +
+      `| EOL Warnings | ${es.eol_warnings} |\n` +
+      `| WAF | ${es.waf_detected ? es.waf_name : 'Not Detected'} |\n\n` +
+      `## Findings\n\n${findingsSection}\n\n` +
+      `## Recommendations\n\n${recsSection}`,
     );
   }
 

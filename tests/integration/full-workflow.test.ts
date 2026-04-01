@@ -78,8 +78,8 @@ describe('ModuleRegistry — all 8 modules', () => {
     expect(registry.moduleCount).toBe(8);
   });
 
-  it('exposes exactly 106 tools in total', () => {
-    expect(registry.toolCount).toBe(106);
+  it('exposes exactly 108 tools in total', () => {
+    expect(registry.toolCount).toBe(108);
   });
 
   it('all tool names are unique (no duplicates)', () => {
@@ -447,8 +447,8 @@ describe('Module isolation — partial registration', () => {
     expect(registry.moduleCount).toBe(2);
   });
 
-  it('exposes only tools from scan-engine (21) and exposure-manager (12)', () => {
-    expect(registry.toolCount).toBe(33);
+  it('exposes only tools from scan-engine (23) and exposure-manager (12)', () => {
+    expect(registry.toolCount).toBe(35);
   });
 
   it('scan-engine tools are callable', async () => {

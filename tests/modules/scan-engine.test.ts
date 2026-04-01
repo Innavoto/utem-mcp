@@ -48,9 +48,9 @@ describe('ScanEngineModule', () => {
   // -----------------------------------------------------------------------
 
   describe('getTools()', () => {
-    it('returns exactly 21 tools', () => {
+    it('returns exactly 23 tools', () => {
       const tools = mod.getTools();
-      expect(tools).toHaveLength(21);
+      expect(tools).toHaveLength(23);
     });
 
     it('all tool names start with "utem_"', () => {
