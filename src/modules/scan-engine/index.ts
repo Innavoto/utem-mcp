@@ -202,6 +202,15 @@ const TOOLS: ToolDef[] = [
       'List all available security scan tools and check if they are reachable.',
     inputSchema: z.object({}),
   },
+  {
+    name: 'utem_analyze_headers',
+    title: 'Analyze HTTP Security Headers',
+    description:
+      'Analyze HTTP security headers for a target URL. Checks CSP, HSTS, X-Frame-Options, cookie flags, server disclosure. Returns A+ to F grade.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to analyze (e.g. https://example.com)'),
+    }),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -264,6 +273,8 @@ export class ScanEngineModule implements CapabilityModule {
         return this.orchestratedScan(args as z.infer<typeof OrchestratedScanInput>);
       case 'utem_list_scan_tools':
         return this.listScanTools();
+      case 'utem_analyze_headers':
+        return this.analyzeHeaders(args as { url: string });
       default:
         return textResult(`Unknown tool: ${toolName}`, true);
     }
@@ -716,5 +727,46 @@ export class ScanEngineModule implements CapabilityModule {
     );
 
     return textResult(`## Available Scan Tools\n\n**Kali MCP:** ${result.kali_mcp_status}\n\n${table}`);
+  }
+
+  private async analyzeHeaders(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      grade: string;
+      score: number;
+      present: Array<{ header: string; value: string }>;
+      missing: string[];
+      findings: Array<{ title: string; severity: string; detail: string; recommendation: string }>;
+      status_code: number | null;
+      error: string | null;
+    }>('/api/v1/external-scan/headers', { url: input.url });
+
+    if (data.error) {
+      return textResult(`Header analysis failed for ${input.url}: ${data.error}`, true);
+    }
+
+    const presentList = data.present
+      .map((h) => `  ✅ ${h.header}: ${h.value}`)
+      .join('\n');
+    const missingList = data.missing
+      .map((h) => `  ❌ ${h}`)
+      .join('\n');
+    const findingsTable = data.findings.length
+      ? formatTable(
+          ['Severity', 'Finding', 'Recommendation'],
+          data.findings.map((f) => [f.severity, f.title, f.recommendation]),
+        )
+      : 'No findings.';
+
+    return textResult(
+      `## HTTP Security Header Analysis — ${data.url}\n\n` +
+      `**Grade: ${data.grade}** (Score: ${data.score}/100)\n` +
+      `**HTTP Status:** ${data.status_code}\n\n` +
+      `### Present Headers\n${presentList || '  None'}\n\n` +
+      `### Missing Headers\n${missingList || '  None'}\n\n` +
+      `### Findings\n\n${findingsTable}`,
+    );
   }
 }
