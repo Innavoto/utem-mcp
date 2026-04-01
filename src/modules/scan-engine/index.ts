@@ -211,6 +211,33 @@ const TOOLS: ToolDef[] = [
       url: z.string().describe('Target URL to analyze (e.g. https://example.com)'),
     }),
   },
+  {
+    name: 'utem_fingerprint_tech',
+    title: 'Fingerprint Technologies',
+    description:
+      'Detect server software, frameworks, CMS, JS libraries, CDNs from HTTP headers and HTML. Flags end-of-life versions with CVE risk.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to fingerprint'),
+    }),
+  },
+  {
+    name: 'utem_detect_waf',
+    title: 'Detect Web Application Firewall',
+    description:
+      'Detect WAF presence and identify vendor (Cloudflare, AWS WAF, Imperva, ModSecurity, etc.) using benign test payloads. Reports any information leakage from WAF block pages.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to test for WAF'),
+    }),
+  },
+  {
+    name: 'utem_full_assessment',
+    title: 'Full External Assessment',
+    description:
+      'Run all external scanners (security headers + technology fingerprint + WAF detection) against a target. Returns combined graded results.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL for full assessment'),
+    }),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -275,6 +302,12 @@ export class ScanEngineModule implements CapabilityModule {
         return this.listScanTools();
       case 'utem_analyze_headers':
         return this.analyzeHeaders(args as { url: string });
+      case 'utem_fingerprint_tech':
+        return this.fingerprintTech(args as { url: string });
+      case 'utem_detect_waf':
+        return this.detectWaf(args as { url: string });
+      case 'utem_full_assessment':
+        return this.fullAssessment(args as { url: string });
       default:
         return textResult(`Unknown tool: ${toolName}`, true);
     }
@@ -729,6 +762,10 @@ export class ScanEngineModule implements CapabilityModule {
     return textResult(`## Available Scan Tools\n\n**Kali MCP:** ${result.kali_mcp_status}\n\n${table}`);
   }
 
+  // -------------------------------------------------------------------------
+  // External scanners (headers, fingerprint, WAF, full assessment)
+  // -------------------------------------------------------------------------
+
   private async analyzeHeaders(
     input: { url: string },
   ): Promise<import('../../types/mcp.js').CallToolResult> {
@@ -767,6 +804,117 @@ export class ScanEngineModule implements CapabilityModule {
       `### Present Headers\n${presentList || '  None'}\n\n` +
       `### Missing Headers\n${missingList || '  None'}\n\n` +
       `### Findings\n\n${findingsTable}`,
+    );
+  }
+
+  private async fingerprintTech(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      technologies: Array<{ name: string; version: string; source: string; confidence: string; category: string }>;
+      eol_warnings: Array<{ technology: string; version: string; severity: string; detail: string }>;
+      total: number;
+      error?: string;
+    }>('/api/v1/external-scan/fingerprint', { url: input.url });
+
+    if (data.error) {
+      return textResult(`Fingerprint failed for ${input.url}: ${data.error}`, true);
+    }
+
+    const techTable = data.technologies.length
+      ? formatTable(
+          ['Technology', 'Version', 'Category', 'Confidence', 'Source'],
+          data.technologies.map((t) => [t.name, t.version || '-', t.category, t.confidence, t.source]),
+        )
+      : 'No technologies detected.';
+
+    const eolSection = data.eol_warnings.length
+      ? '\n\n### EOL/Vulnerable Versions\n\n' + data.eol_warnings
+          .map((w) => `  ⚠️ **${w.severity}** — ${w.detail}`)
+          .join('\n')
+      : '';
+
+    return textResult(
+      `## Technology Fingerprint — ${data.url}\n\n` +
+      `**${data.total} technologies detected**\n\n${techTable}${eolSection}`,
+    );
+  }
+
+  private async detectWaf(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      detected: boolean;
+      waf_name: string | null;
+      confidence: string;
+      evidence: string[];
+      block_behavior: string | null;
+      info_leakage: string[];
+      all_detected?: string[];
+      error?: string;
+    }>('/api/v1/external-scan/waf', { url: input.url });
+
+    if (data.error) {
+      return textResult(`WAF detection failed for ${input.url}: ${data.error}`, true);
+    }
+
+    if (!data.detected) {
+      return textResult(`## WAF Detection — ${data.url}\n\n**No WAF detected.** The target does not appear to be protected by a Web Application Firewall.`);
+    }
+
+    const evidenceList = data.evidence.map((e) => `  - ${e}`).join('\n');
+    const leakList = data.info_leakage.length
+      ? '\n\n### Information Leakage\n' + data.info_leakage.map((l) => `  ⚠️ ${l}`).join('\n')
+      : '';
+
+    return textResult(
+      `## WAF Detection — ${data.url}\n\n` +
+      `**WAF Detected: ${data.waf_name}** (Confidence: ${data.confidence})\n` +
+      `**Block Behavior:** ${data.block_behavior}\n\n` +
+      `### Evidence\n${evidenceList}${leakList}`,
+    );
+  }
+
+  private async fullAssessment(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      timestamp: string;
+      headers: { grade: string; score: number; findings: Array<{ title: string; severity: string }> };
+      fingerprint: { technologies: Array<{ name: string; version: string; category: string }>; eol_warnings: Array<{ detail: string }> };
+      waf: { detected: boolean; waf_name: string | null; confidence: string; info_leakage: string[] };
+    }>('/api/v1/external-scan/full', { url: input.url });
+
+    const headerFindings = (data.headers.findings || [])
+      .map((f) => `  - [${f.severity}] ${f.title}`)
+      .join('\n') || '  None';
+
+    const techList = (data.fingerprint.technologies || [])
+      .map((t) => `  - ${t.name}${t.version ? ' ' + t.version : ''} (${t.category})`)
+      .join('\n') || '  None detected';
+
+    const eolList = (data.fingerprint.eol_warnings || [])
+      .map((w) => `  ⚠️ ${w.detail}`)
+      .join('\n');
+
+    const wafStatus = data.waf.detected
+      ? `**${data.waf.waf_name}** (${data.waf.confidence} confidence)`
+      : 'No WAF detected';
+
+    const leaks = (data.waf.info_leakage || []).length
+      ? '\n  Info leakage: ' + data.waf.info_leakage.join(', ')
+      : '';
+
+    return textResult(
+      `## Full External Assessment — ${data.url}\n\n` +
+      `**Timestamp:** ${data.timestamp}\n\n` +
+      `### Security Headers: Grade ${data.headers.grade} (${data.headers.score}/100)\n${headerFindings}\n\n` +
+      `### Technologies Detected\n${techList}\n` +
+      (eolList ? `\n### EOL Warnings\n${eolList}\n` : '') +
+      `\n### WAF: ${wafStatus}${leaks}`,
     );
   }
 }
