@@ -644,7 +644,7 @@ export class ScanEngineModule implements CapabilityModule {
     const result = await this.client.post<{
       status: string;
       message?: string;
-    }>('/api/v1/cve-scanner/sync');
+    }>('/api/v1/cve-scanner/sync/trigger');
 
     return textResult(
       `## CVE Database Sync\n\n**Status**: ${result.status}\n${result.message ? `\n${result.message}` : ''}`,
