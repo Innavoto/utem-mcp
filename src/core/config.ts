@@ -16,6 +16,12 @@ const ALL_MODULES = [
   'threat-intel',
   'platform-ops',
   'agent-redteam',
+  'truetest',
+  'certwatch',
+  'dataflow',
+  'sspm',
+  'hackerspoint',
+  'stride',
 ] as const;
 
 const configSchema = z.object({

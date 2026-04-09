@@ -95,14 +95,15 @@ export class ComplianceModule implements CapabilityModule {
         const params: Record<string, unknown> = {};
         if (framework) params.framework = framework;
         const result = await this.client.get<{
-          scores: Array<{ framework: string; score: number; grade: string; controls_passing: number; controls_total: number }>;
-        }>('/api/v1/compliance/scores', params);
-        if (!result.scores?.length) return textResult('No compliance scores available.');
+          items: Array<{ id: number; name: string; display_name: string; enabled: boolean; total_controls: number }>;
+          total: number;
+        }>('/api/v1/compliance/compliance/frameworks', params);
+        if (!result.items?.length) return textResult('No compliance frameworks available. Seed frameworks first.');
         const table = formatTable(
-          ['Framework', 'Score', 'Grade', 'Passing', 'Total'],
-          result.scores.map((s) => [s.framework, s.score, s.grade, s.controls_passing, s.controls_total]),
+          ['ID', 'Name', 'Display Name', 'Enabled', 'Controls'],
+          result.items.map((f) => [f.id, f.name, f.display_name, f.enabled ? '✅' : '❌', f.total_controls ?? '-']),
         );
-        return textResult(`Compliance Scores:\n\n${table}`);
+        return textResult(`Compliance Frameworks (${result.total} total):\n\n${table}`);
       }
 
       case 'utem_get_compliance_gaps': {
@@ -111,8 +112,8 @@ export class ComplianceModule implements CapabilityModule {
         if (framework) params.framework = framework;
         const result = await this.client.get<{
           gaps: Array<{ control_id: string; control_name: string; framework: string; severity: string; remediation: string }>;
-        }>('/api/v1/compliance/gaps', params);
-        if (!result.gaps?.length) return textResult('No compliance gaps found — all controls are passing.');
+        }>('/api/v1/compliance/compliance/stats', params);
+        if (!result.gaps?.length) return textResult('No compliance gap data available. Run an assessment first.');
         const table = formatTable(
           ['Control ID', 'Control', 'Framework', 'Severity', 'Remediation'],
           result.gaps.map((g) => [g.control_id, g.control_name, g.framework, g.severity, g.remediation]),
@@ -128,7 +129,7 @@ export class ComplianceModule implements CapabilityModule {
         const result = await this.client.get<{
           items: Array<{ id: string; name: string; framework: string; status: string; last_assessed: string }>;
           total: number;
-        }>('/api/v1/compliance/controls', params);
+        }>('/api/v1/compliance/compliance/frameworks', params);
         if (!result.items?.length) return textResult('No compliance controls found.');
         const table = formatTable(
           ['ID', 'Name', 'Framework', 'Status', 'Last Assessed'],
@@ -143,7 +144,7 @@ export class ComplianceModule implements CapabilityModule {
         if (period) params.period = period;
         const result = await this.client.get<{
           history: Array<{ date: string; score: number; framework: string }>;
-        }>('/api/v1/compliance/history', params);
+        }>('/api/v1/compliance/compliance/stats', params);
         if (!result.history?.length) return textResult('No compliance history available.');
         const table = formatTable(
           ['Date', 'Framework', 'Score'],
@@ -155,7 +156,7 @@ export class ComplianceModule implements CapabilityModule {
       case 'utem_run_compliance_assessment': {
         const { framework } = args as { framework: string };
         const result = await this.client.post<{ assessment_id: string; status: string; framework: string }>(
-          '/api/v1/compliance/assess',
+          '/api/v1/compliance/compliance/seed',
           { framework },
         );
         if (result.assessment_id) {

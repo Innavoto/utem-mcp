@@ -22,6 +22,12 @@ import { ComplianceModule } from './modules/compliance/index.js';
 import { ThreatIntelModule } from './modules/threat-intel/index.js';
 import { PlatformOpsModule } from './modules/platform-ops/index.js';
 import { AgentRedteamModule } from './modules/agent-redteam/index.js';
+import { TrueTestModule } from './modules/truetest/index.js';
+import { CertWatchModule } from './modules/certwatch/index.js';
+import { DataFlowModule } from './modules/dataflow/index.js';
+import { SspmModule } from './modules/sspm/index.js';
+import { HackersPointModule } from './modules/hackerspoint/index.js';
+import { StrideModule } from './modules/stride/index.js';
 
 const ALL_MODULE_FACTORIES: Record<string, () => import('./modules/base.js').CapabilityModule> = {
   'scan-engine': () => new ScanEngineModule(),
@@ -33,6 +39,12 @@ const ALL_MODULE_FACTORIES: Record<string, () => import('./modules/base.js').Cap
   'threat-intel': () => new ThreatIntelModule(),
   'platform-ops': () => new PlatformOpsModule(),
   'agent-redteam': () => new AgentRedteamModule(),
+  'truetest': () => new TrueTestModule(),
+  'certwatch': () => new CertWatchModule(),
+  'dataflow': () => new DataFlowModule(),
+  'sspm': () => new SspmModule(),
+  'hackerspoint': () => new HackersPointModule(),
+  'stride': () => new StrideModule(),
 };
 
 export function createServer(config: ServerConfig): McpServer {
