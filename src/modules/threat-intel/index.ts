@@ -174,7 +174,7 @@ export class ThreatIntelModule implements CapabilityModule {
           {
             name: `Threat Hunt: ${query.slice(0, 60)}`,
             allowed_targets: [scope || '*'],
-            mode: 'auto',
+            mode: 'automated',
             workflow: 'full_auto',
           },
         );

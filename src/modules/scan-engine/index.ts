@@ -381,9 +381,10 @@ export class ScanEngineModule implements CapabilityModule {
     input: z.infer<typeof StartScanInput>,
   ): Promise<import('../../types/mcp.js').CallToolResult> {
     const scan = await this.client.post<Scan>('/api/v1/scans/start', {
-      target: input.target,
-      scan_type: input.scan_type,
-      modules: input.modules,
+      scanname: `UTEM Scan: ${input.target}`,
+      scantarget: input.target,
+      scan_type: input.scan_type || 'full',
+      modules: input.modules || ['all'],
     });
 
     this.jobManager.startJob(scan.id, 'scan');

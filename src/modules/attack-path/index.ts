@@ -25,6 +25,8 @@ import type {
 const GenerateAttackPathsSchema = z.object({
   source_asset: z.string().optional().describe('Source asset ID or name'),
   target_asset: z.string().optional().describe('Target asset ID or name'),
+  entry_points: z.array(z.string()).optional().describe('Entry point asset IDs'),
+  critical_assets: z.array(z.string()).optional().describe('Critical asset IDs to protect'),
 });
 
 const ListAttackPathsSchema = z.object({
@@ -287,6 +289,9 @@ export class AttackPathModule implements CapabilityModule {
     const body: Record<string, unknown> = {};
     if (parsed.source_asset) body.source_asset = parsed.source_asset;
     if (parsed.target_asset) body.target_asset = parsed.target_asset;
+    // Backend expects entry_points and critical_assets arrays
+    body.entry_points = parsed.entry_points || (parsed.source_asset ? [parsed.source_asset] : ['internet']);
+    body.critical_assets = parsed.critical_assets || (parsed.target_asset ? [parsed.target_asset] : []);
 
     const result = await this.client.post<{
       paths: AttackPath[];
