@@ -75,7 +75,7 @@ export class CertWatchModule implements CapabilityModule {
           status: string;
           domains_queued: number;
           certificates_found: number;
-        }>('/api/v1/certwatch/discover', { domains });
+        }>('/api/v1/certwatch/scan', { domains });
         if (result.discovery_id) {
           this.jobs.startJob(result.discovery_id, 'certwatch-discovery');
         }
@@ -103,7 +103,7 @@ export class CertWatchModule implements CapabilityModule {
           total: number;
           page: number;
           page_size: number;
-        }>('/api/v1/certwatch/certificates', params);
+        }>('/api/v1/certwatch/inventory', params);
         if (!result.items?.length) return textResult('No certificates found matching the criteria.');
         const table = formatTable(
           ['ID', 'Domain', 'Issuer', 'Status', 'Expires', 'Days Left', 'Serial'],
@@ -124,7 +124,7 @@ export class CertWatchModule implements CapabilityModule {
             auto_renew: boolean;
           }>;
           total: number;
-        }>('/api/v1/certwatch/certificates/expiring', { days });
+        }>('/api/v1/certwatch/expiry', { days });
         if (!result.items?.length) return textResult(`No certificates expiring within ${days} days.`);
         const table = formatTable(
           ['ID', 'Domain', 'Issuer', 'Expires', 'Days Left', 'Auto-Renew'],
@@ -143,7 +143,7 @@ export class CertWatchModule implements CapabilityModule {
           pqc_ready: number;
           issuers: Array<{ name: string; count: number }>;
           avg_days_to_expiry: number;
-        }>('/api/v1/certwatch/stats');
+        }>('/api/v1/certwatch/dashboard');
         let text = `CertWatch Statistics:\n- Total Certificates: ${result.total_certificates}\n- Valid: ${result.valid}\n- Expiring Soon: ${result.expiring_soon}\n- Expired: ${result.expired}\n- Revoked: ${result.revoked}\n- PQC Ready: ${result.pqc_ready}\n- Avg Days to Expiry: ${result.avg_days_to_expiry}`;
         if (result.issuers?.length) {
           const table = formatTable(
@@ -170,7 +170,7 @@ export class CertWatchModule implements CapabilityModule {
           cipher_suite: string;
           san: string[];
           issues: string[];
-        }>('/api/v1/certwatch/check', { domain });
+        }>('/api/v1/certwatch/scan', { domain });
         let text = `Certificate Check: ${result.domain}\n- Valid: ${result.valid ? 'Yes' : 'No'}\n- Issuer: ${result.issuer}\n- Subject: ${result.subject}\n- Not Before: ${result.not_before}\n- Not After: ${result.not_after}\n- Days Remaining: ${result.days_remaining}\n- Chain Valid: ${result.chain_valid ? 'Yes' : 'No'}\n- Protocol: ${result.protocol}\n- Cipher Suite: ${result.cipher_suite}`;
         if (result.san?.length) {
           text += `\n- SANs: ${result.san.join(', ')}`;

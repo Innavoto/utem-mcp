@@ -38,6 +38,7 @@ const configSchema = z.object({
     })
     .optional(),
   tenantId: z.string(),
+  serviceJwtSecret: z.string().optional(),
   enabledModules: z.array(z.string()).min(1),
   transport: z.enum(['stdio', 'sse']),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']),
@@ -59,6 +60,7 @@ export function loadConfig(): ServerConfig {
     authMode: (env.UTEM_AUTH_MODE as ServerConfig['authMode']) || 'api-key',
     apiKey: env.UTEM_API_KEY,
     tenantId: env.UTEM_TENANT_ID || '1',
+    serviceJwtSecret: env.UTEM_SERVICE_JWT_SECRET,
     oauth:
       env.UTEM_CLIENT_ID && env.UTEM_CLIENT_SECRET
         ? {

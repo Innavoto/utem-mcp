@@ -78,7 +78,7 @@ export class HackersPointModule implements CapabilityModule {
             severity: string;
           }>;
           total: number;
-        }>('/api/v1/hackerspoint/techniques');
+        }>('/api/v1/mitre/techniques');
         if (!result.items?.length) return textResult('No attack techniques available. Sync MITRE ATT&CK data first.');
         const table = formatTable(
           ['ID', 'Technique', 'Name', 'Tactic', 'Platform', 'Severity'],
@@ -101,7 +101,7 @@ export class HackersPointModule implements CapabilityModule {
           technique_id: string;
           target: string;
           started_at: string;
-        }>('/api/v1/hackerspoint/execute', body);
+        }>('/api/v1/simulations/execute', body);
         if (result.execution_id) {
           this.jobs.startJob(result.execution_id, 'hackerspoint-execute');
         }
@@ -120,7 +120,7 @@ export class HackersPointModule implements CapabilityModule {
           target: string;
           phases: string[];
           started_at: string;
-        }>('/api/v1/hackerspoint/kill-chain', body);
+        }>('/api/v1/simulations/kill-chain', body);
         if (result.execution_id) {
           this.jobs.startJob(result.execution_id, 'hackerspoint-killchain');
         }
@@ -145,7 +145,7 @@ export class HackersPointModule implements CapabilityModule {
             outcome: string;
             output: string;
           }>;
-        }>('/api/v1/hackerspoint/results', { execution_id });
+        }>('/api/v1/simulations/results', { execution_id });
         if (!result.results?.length) {
           return textResult(
             `Execution ${result.execution_id}:\n- Status: ${result.status}\n- Target: ${result.target}\n- No results yet (execution may still be running).`,

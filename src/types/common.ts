@@ -29,6 +29,7 @@ export interface ServerConfig {
   apiKey?: string;
   oauth?: OAuthConfig;
   tenantId: string;
+  serviceJwtSecret?: string;
   enabledModules: string[];
   transport: TransportMode;
   logLevel: LogLevel;
