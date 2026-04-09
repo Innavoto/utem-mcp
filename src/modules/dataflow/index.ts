@@ -71,7 +71,7 @@ export class DataFlowModule implements CapabilityModule {
           connectors_active: number;
           connectors_total: number;
           last_ingest: string;
-        }>('/api/v1/data-engine/pipeline/status');
+        }>('/api/v1/platform/health');
         return textResult(
           `Data Pipeline Status: ${result.status}\n- Uptime: ${result.uptime_seconds}s\n- Throughput: ${result.throughput_per_sec}/sec\n- Queue Depth: ${result.queue_depth}\n- Processing Lag: ${result.processing_lag_ms}ms\n- Total Ingested: ${result.total_ingested}\n- Total Errors: ${result.total_errors}\n- Connectors: ${result.connectors_active}/${result.connectors_total} active\n- Last Ingest: ${result.last_ingest}`,
         );
@@ -90,7 +90,7 @@ export class DataFlowModule implements CapabilityModule {
           data_type: string;
           records_accepted: number;
           records_rejected: number;
-        }>('/api/v1/data-engine/ingest', { source, data_type, payload });
+        }>('/api/v1/data-ingestion/webhook', { source, data_type, payload });
         return textResult(
           `Data ingested:\n- Ingest ID: ${result.ingest_id}\n- Source: ${result.source}\n- Data Type: ${result.data_type}\n- Status: ${result.status}\n- Records Accepted: ${result.records_accepted}\n- Records Rejected: ${result.records_rejected}`,
         );
@@ -104,7 +104,7 @@ export class DataFlowModule implements CapabilityModule {
           rows_returned: number;
           execution_time_ms: number;
           results: Array<Record<string, unknown>>;
-        }>('/api/v1/data-engine/query', { query, data_source: data_source ?? 'all' });
+        }>('/api/v1/analysis/query', { query, data_source: data_source ?? 'all' });
         let text = `Query Results:\n- Query ID: ${result.query_id}\n- Data Source: ${result.data_source}\n- Rows: ${result.rows_returned}\n- Execution Time: ${result.execution_time_ms}ms`;
         if (result.results?.length) {
           const keys = Object.keys(result.results[0]);
@@ -132,7 +132,7 @@ export class DataFlowModule implements CapabilityModule {
             last_activity: string;
           }>;
           total: number;
-        }>('/api/v1/data-engine/connectors');
+        }>('/api/v1/integrations');
         if (!result.items?.length) return textResult('No data connectors configured.');
         const table = formatTable(
           ['ID', 'Name', 'Type', 'Status', 'Throughput/s', 'Errors (24h)', 'Last Activity'],
