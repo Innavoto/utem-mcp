@@ -52,8 +52,6 @@ export class AuthManager {
     if (this.config.authMode === 'api-key') {
       if (!this.config.apiKey) throw new AuthError('API key not configured');
       headers['X-API-Key'] = this.config.apiKey;
-      // Also send as Bearer for services that don't support X-API-Key
-      headers['Authorization'] = `Bearer ${this.serviceToken || this.config.apiKey}`;
       return headers;
     }
 

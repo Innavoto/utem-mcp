@@ -71,9 +71,17 @@ export class DataFlowModule implements CapabilityModule {
           connectors_active: number;
           connectors_total: number;
           last_ingest: string;
-        }>('/api/v1/dashboard');
+        }>('/api/v1/dashboard/overview');
+        // Map dashboard overview fields to pipeline status view
+        const r = result as Record<string, unknown>;
         return textResult(
-          `Data Pipeline Status: ${result.status}\n- Uptime: ${result.uptime_seconds}s\n- Throughput: ${result.throughput_per_sec}/sec\n- Queue Depth: ${result.queue_depth}\n- Processing Lag: ${result.processing_lag_ms}ms\n- Total Ingested: ${result.total_ingested}\n- Total Errors: ${result.total_errors}\n- Connectors: ${result.connectors_active}/${result.connectors_total} active\n- Last Ingest: ${result.last_ingest}`,
+          `Data Pipeline Status:\n` +
+          `- Risk Score: ${r.risk_score ?? 'N/A'}\n` +
+          `- Total Assets: ${r.total_assets ?? 'N/A'}\n` +
+          `- Total Findings: ${r.open_findings ?? 'N/A'}\n` +
+          `- Recent Scans: ${r.recent_scans ?? 'N/A'}\n` +
+          `- Compliance Score: ${r.compliance_score ?? 'N/A'}%\n` +
+          `- Active Threats: ${r.active_threats ?? 'N/A'}`,
         );
       }
 
@@ -132,7 +140,7 @@ export class DataFlowModule implements CapabilityModule {
             last_activity: string;
           }>;
           total: number;
-        }>('/api/v1/integrations');
+        }>('/api/v1/dashboard/modules');
         if (!result.items?.length) return textResult('No data connectors configured.');
         const table = formatTable(
           ['ID', 'Name', 'Type', 'Status', 'Throughput/s', 'Errors (24h)', 'Last Activity'],
