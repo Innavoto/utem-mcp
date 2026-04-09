@@ -38,6 +38,9 @@ export class AuthManager {
     if (config.serviceJwtSecret) {
       this.serviceToken = generateServiceToken(config.serviceJwtSecret, 'utem-mcp');
       logger.info('Service JWT token generated for inter-service auth');
+      process.stderr.write(`[UTEM-MCP] Service token generated (${this.serviceToken.length} chars)\n`);
+    } else {
+      process.stderr.write(`[UTEM-MCP] WARNING: No serviceJwtSecret — APM/SSPM tools will fail\n`);
     }
   }
 
@@ -52,6 +55,7 @@ export class AuthManager {
     if (this.config.authMode === 'api-key') {
       if (!this.config.apiKey) throw new AuthError('API key not configured');
       headers['X-API-Key'] = this.config.apiKey;
+      process.stderr.write(`[UTEM-MCP] Headers: ${Object.keys(headers).join(', ')}\n`);
       return headers;
     }
 
