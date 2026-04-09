@@ -15,7 +15,8 @@ function generateServiceToken(secret: string, serviceName: string): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(JSON.stringify({
-    sub: serviceName,
+    sub: 1,
+    type: 'access',
     service: serviceName,
     iat: now,
     exp: now + 3600,

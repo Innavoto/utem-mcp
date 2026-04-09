@@ -71,7 +71,7 @@ export class DataFlowModule implements CapabilityModule {
           connectors_active: number;
           connectors_total: number;
           last_ingest: string;
-        }>('/api/v1/platform/health');
+        }>('/api/v1/dashboard');
         return textResult(
           `Data Pipeline Status: ${result.status}\n- Uptime: ${result.uptime_seconds}s\n- Throughput: ${result.throughput_per_sec}/sec\n- Queue Depth: ${result.queue_depth}\n- Processing Lag: ${result.processing_lag_ms}ms\n- Total Ingested: ${result.total_ingested}\n- Total Errors: ${result.total_errors}\n- Connectors: ${result.connectors_active}/${result.connectors_total} active\n- Last Ingest: ${result.last_ingest}`,
         );

@@ -383,8 +383,8 @@ export class ScanEngineModule implements CapabilityModule {
     const scan = await this.client.post<Scan>('/api/v1/scans/start', {
       scanname: `UTEM Scan: ${input.target}`,
       scantarget: input.target,
-      scan_type: input.scan_type || 'full',
-      modules: input.modules || ['all'],
+      usecase: input.scan_type === 'quick' ? 'investigate' : input.scan_type === 'passive' ? 'passive' : 'all',
+      modules: input.modules || [],
     });
 
     this.jobManager.startJob(scan.id, 'scan');

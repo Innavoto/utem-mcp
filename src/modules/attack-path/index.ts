@@ -525,11 +525,12 @@ export class AttackPathModule implements CapabilityModule {
     if (parsed.tactic_filter) params.tactic_filter = parsed.tactic_filter;
 
     const result = await this.client.get<{
-      techniques: MitreTechnique[];
-      total: number;
+      techniques: Array<{ id?: string; technique_id?: string; name: string; tactic?: string; description?: string; score?: number }>;
+      total?: number;
     }>('/api/v1/apm/threat-intel/mitre/techniques', params);
 
-    if (!result.techniques?.length) {
+    const techniques = result.techniques || [];
+    if (!techniques.length) {
       return textResult(
         parsed.tactic_filter
           ? `No MITRE techniques found for tactic "${parsed.tactic_filter}". Try syncing MITRE data first.`
@@ -539,17 +540,17 @@ export class AttackPathModule implements CapabilityModule {
 
     const table = formatTable(
       ['Technique ID', 'Name', 'Tactic', 'Score'],
-      result.techniques.map((t) => [
-        t.technique_id,
+      techniques.slice(0, 50).map((t) => [
+        t.id || t.technique_id || '-',
         t.name,
-        t.tactic,
+        t.tactic || '-',
         t.score?.toString() ?? '-',
       ]),
     );
 
     return textResult(
       `## MITRE ATT&CK Techniques\n\n` +
-        `**Total:** ${result.total}` +
+        `**Total:** ${result.total ?? techniques.length}` +
         `${parsed.tactic_filter ? ` (filtered by tactic: ${parsed.tactic_filter})` : ''}\n\n${table}`,
     );
   }
@@ -796,30 +797,26 @@ export class AttackPathModule implements CapabilityModule {
   }
 
   private async getExecutiveDashboard(): Promise<CallToolResult> {
-    const result = await this.client.get<{
-      risk_score: number;
-      risk_trend: string;
-      total_paths: number;
-      critical_assets: number;
-      choke_points: number;
-      mitre_coverage: number;
-      top_risks: { title: string; score: number }[];
-      compliance_impact: string;
-    }>('/api/v1/apm/dashboards/executive');
+    const result = await this.client.get<Record<string, unknown>>('/api/v1/apm/dashboards/executive');
 
-    const topRisks = (result.top_risks || [])
-      .map((r) => `- **${r.title}** — score: ${r.score}`)
-      .join('\n');
+    // APM returns flexible structure — extract what's available
+    const rp = (result.risk_posture || {}) as Record<string, unknown>;
+    const sb = (result.severity_breakdown || {}) as Record<string, unknown>;
+    const topRisks = (result.top_risks || []) as Array<{ title: string; score: number }>;
+    const topRisksList = topRisks.map((r) => `- **${r.title}** — score: ${r.score}`).join('\n');
 
     return textResult(
       `## Executive Dashboard\n\n` +
-        `- **Risk Score:** ${result.risk_score} (${result.risk_trend})\n` +
-        `- **Total Attack Paths:** ${result.total_paths}\n` +
-        `- **Critical Assets at Risk:** ${result.critical_assets}\n` +
-        `- **Choke Points:** ${result.choke_points}\n` +
-        `- **MITRE Coverage:** ${result.mitre_coverage}%\n` +
-        `- **Compliance Impact:** ${result.compliance_impact}\n\n` +
-        `### Top Risks\n${topRisks || 'None identified'}`,
+        `### Risk Posture\n` +
+        `- **Total Assets:** ${rp.total_assets ?? 'N/A'}\n` +
+        `- **Total Vulnerabilities:** ${rp.total_vulnerabilities ?? 'N/A'}\n` +
+        `- **Critical Assets:** ${rp.critical_assets ?? 'N/A'}\n` +
+        `- **Average Criticality:** ${rp.average_criticality ?? 'N/A'}\n\n` +
+        `### Severity Breakdown\n` +
+        `- Critical: ${sb.critical ?? 0} | High: ${sb.high ?? 0} | Medium: ${sb.medium ?? 0} | Low: ${sb.low ?? 0}\n\n` +
+        `### Attack Paths: ${result.total_paths ?? 'N/A'}\n` +
+        `### MITRE Coverage: ${result.mitre_coverage ?? 'N/A'}%\n\n` +
+        `### Top Risks\n${topRisksList || 'None identified'}`,
     );
   }
 

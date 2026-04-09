@@ -170,7 +170,7 @@ export class CertWatchModule implements CapabilityModule {
           cipher_suite: string;
           san: string[];
           issues: string[];
-        }>('/api/v1/certwatch/scan', { domain });
+        }>('/api/v1/certwatch/scan', { domains: [domain], scan_type: 'single_check' });
         let text = `Certificate Check: ${result.domain}\n- Valid: ${result.valid ? 'Yes' : 'No'}\n- Issuer: ${result.issuer}\n- Subject: ${result.subject}\n- Not Before: ${result.not_before}\n- Not After: ${result.not_after}\n- Days Remaining: ${result.days_remaining}\n- Chain Valid: ${result.chain_valid ? 'Yes' : 'No'}\n- Protocol: ${result.protocol}\n- Cipher Suite: ${result.cipher_suite}`;
         if (result.san?.length) {
           text += `\n- SANs: ${result.san.join(', ')}`;
