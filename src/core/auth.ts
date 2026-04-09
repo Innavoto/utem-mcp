@@ -15,7 +15,7 @@ function generateServiceToken(secret: string, serviceName: string): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(JSON.stringify({
-    sub: 1,
+    sub: process.env.UTEM_SERVICE_USER_ID || '65897',
     type: 'access',
     service: serviceName,
     iat: now,
