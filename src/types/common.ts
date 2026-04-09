@@ -28,6 +28,7 @@ export interface ServerConfig {
   authMode: AuthMode;
   apiKey?: string;
   oauth?: OAuthConfig;
+  tenantId: string;
   enabledModules: string[];
   transport: TransportMode;
   logLevel: LogLevel;

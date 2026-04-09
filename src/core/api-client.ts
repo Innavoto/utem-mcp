@@ -89,9 +89,13 @@ export class UtemApiClient {
 
     try {
       const headers = await this.auth.getHeaders();
+      const tenantHeaders: Record<string, string> = {};
+      if (this.config.tenantId) {
+        tenantHeaders['X-Tenant-ID'] = this.config.tenantId;
+      }
       const response = await this.http.request<T>({
         ...config,
-        headers: { ...config.headers, ...headers },
+        headers: { ...config.headers, ...headers, ...tenantHeaders },
       });
       return response.data;
     } catch (error) {

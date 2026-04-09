@@ -230,10 +230,37 @@ const TOOLS: ToolDef[] = [
     }),
   },
   {
+    name: 'utem_analyze_cookies',
+    title: 'Analyze Cookie Security',
+    description:
+      'Analyze cookie security for a target URL. Checks Secure, HttpOnly, SameSite flags. Identifies session cookies missing security attributes. Returns A to F grade.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to analyze cookies for'),
+    }),
+  },
+  {
+    name: 'utem_check_form_security',
+    title: 'Check Form Security',
+    description:
+      'Analyze HTML form security for a target URL. Checks for CSRF tokens, CAPTCHA presence, mixed content, and input validation. Returns A to F grade.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to check forms on'),
+    }),
+  },
+  {
+    name: 'utem_check_ssl',
+    title: 'Check SSL/TLS Configuration',
+    description:
+      'Check SSL/TLS certificate and configuration for a target URL. Validates certificate chain, expiry, protocol versions, and cipher strength.',
+    inputSchema: z.object({
+      url: z.string().describe('Target URL to check SSL/TLS for'),
+    }),
+  },
+  {
     name: 'utem_full_assessment',
     title: 'Full External Assessment',
     description:
-      'Run all external scanners (security headers + technology fingerprint + WAF detection) against a target. Returns combined graded results.',
+      'Run all external scanners (headers + fingerprint + WAF + SSL + cookies + forms) against a target. Returns combined graded results.',
     inputSchema: z.object({
       url: z.string().describe('Target URL for full assessment'),
     }),
@@ -329,6 +356,12 @@ export class ScanEngineModule implements CapabilityModule {
         return this.fingerprintTech(args as { url: string });
       case 'utem_detect_waf':
         return this.detectWaf(args as { url: string });
+      case 'utem_analyze_cookies':
+        return this.analyzeCookies(args as { url: string });
+      case 'utem_check_form_security':
+        return this.checkFormSecurity(args as { url: string });
+      case 'utem_check_ssl':
+        return this.checkSsl(args as { url: string });
       case 'utem_full_assessment':
         return this.fullAssessment(args as { url: string });
       case 'utem_register_target':
@@ -937,6 +970,9 @@ export class ScanEngineModule implements CapabilityModule {
         eol_warnings: number;
         waf_detected: boolean;
         waf_name: string | null;
+        ssl_grade?: string;
+        cookie_grade?: string;
+        form_grade?: string;
       };
       findings: Array<{ title: string; severity: string; detail: string; category: string; recommendation: string }>;
       recommendations: Array<{ priority: number; title: string; detail: string; effort: string; impact: string }>;
@@ -976,7 +1012,10 @@ export class ScanEngineModule implements CapabilityModule {
       `| Header Grade | ${es.header_grade} (${es.header_score}/100) |\n` +
       `| Technologies | ${es.technologies_detected} |\n` +
       `| EOL Warnings | ${es.eol_warnings} |\n` +
-      `| WAF | ${es.waf_detected ? es.waf_name : 'Not Detected'} |\n\n` +
+      `| WAF | ${es.waf_detected ? es.waf_name : 'Not Detected'} |\n` +
+      `| SSL Grade | ${es.ssl_grade || 'N/A'} |\n` +
+      `| Cookie Grade | ${es.cookie_grade || 'N/A'} |\n` +
+      `| Form Grade | ${es.form_grade || 'N/A'} |\n\n` +
       `## Findings\n\n${findingsSection}\n\n` +
       `## Recommendations\n\n${recsSection}`,
     );
@@ -991,6 +1030,9 @@ export class ScanEngineModule implements CapabilityModule {
       headers: { grade: string; score: number; findings: Array<{ title: string; severity: string }> };
       fingerprint: { technologies: Array<{ name: string; version: string; category: string }>; eol_warnings: Array<{ detail: string }> };
       waf: { detected: boolean; waf_name: string | null; confidence: string; info_leakage: string[] };
+      ssl?: { grade: string; findings: Array<{ title: string; severity: string }> };
+      cookies?: { grade: string; total_cookies: number; findings: Array<{ title: string; severity: string }> };
+      forms?: { grade: string; total_forms: number; form_analyses: Array<{ findings: Array<{ severity: string; issue: string }> }> };
     }>('/api/v1/external-scan/full', { url: input.url });
 
     const headerFindings = (data.headers.findings || [])
@@ -1013,13 +1055,178 @@ export class ScanEngineModule implements CapabilityModule {
       ? '\n  Info leakage: ' + data.waf.info_leakage.join(', ')
       : '';
 
+    // New scanner sections (ssl, cookies, forms)
+    const sslSection = data.ssl
+      ? `\n### SSL/TLS: Grade ${data.ssl.grade || 'N/A'}\n` +
+        (data.ssl.findings || []).map((f: { severity: string; title: string }) => `  - [${f.severity}] ${f.title}`).join('\n')
+      : '';
+
+    const cookieSection = data.cookies
+      ? `\n### Cookie Security: Grade ${data.cookies.grade || 'N/A'}\n` +
+        `  Total cookies: ${data.cookies.total_cookies || 0}\n` +
+        (data.cookies.findings || []).map((f: { severity: string; title: string }) => `  - [${f.severity}] ${f.title}`).join('\n')
+      : '';
+
+    const formSection = data.forms
+      ? `\n### Form Security: Grade ${data.forms.grade || 'N/A'}\n` +
+        `  Total forms: ${data.forms.total_forms || 0}\n` +
+        (data.forms.form_analyses || []).flatMap((fa: { findings: Array<{ severity: string; issue: string }> }) =>
+          (fa.findings || []).map((f) => `  - [${f.severity}] ${f.issue}`),
+        ).join('\n')
+      : '';
+
     return textResult(
       `## Full External Assessment — ${data.url}\n\n` +
       `**Timestamp:** ${data.timestamp}\n\n` +
       `### Security Headers: Grade ${data.headers.grade} (${data.headers.score}/100)\n${headerFindings}\n\n` +
       `### Technologies Detected\n${techList}\n` +
       (eolList ? `\n### EOL Warnings\n${eolList}\n` : '') +
-      `\n### WAF: ${wafStatus}${leaks}`,
+      `\n### WAF: ${wafStatus}${leaks}` +
+      sslSection + cookieSection + formSection,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // New external scanners: cookies, forms, SSL
+  // -------------------------------------------------------------------------
+
+  private async analyzeCookies(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      grade: string;
+      total_cookies: number;
+      cookies: Array<{
+        name: string;
+        is_session_cookie: boolean;
+        flags_present: string[];
+        flags_missing: string[];
+        findings: Array<{ title: string; severity: string; detail: string }>;
+      }>;
+      findings: Array<{ title: string; severity: string; detail: string; recommendation: string }>;
+      error?: string;
+    }>('/api/v1/external-scan/cookies', { url: input.url });
+
+    if (data.error) {
+      return textResult(`Cookie analysis failed for ${input.url}: ${data.error}`, true);
+    }
+
+    const cookieList = (data.cookies || [])
+      .map((c) => {
+        const flags = c.flags_present.length ? c.flags_present.join(', ') : 'none';
+        const missing = c.flags_missing.length ? c.flags_missing.join(', ') : 'none';
+        const session = c.is_session_cookie ? ' [SESSION]' : '';
+        return `  - **${c.name}**${session}: present=[${flags}] missing=[${missing}]`;
+      })
+      .join('\n') || '  No cookies found';
+
+    const findingsTable = (data.findings || []).length
+      ? formatTable(
+          ['Severity', 'Finding', 'Recommendation'],
+          data.findings.map((f) => [f.severity, f.title, f.recommendation]),
+        )
+      : 'No findings.';
+
+    return textResult(
+      `## Cookie Security Analysis — ${data.url}\n\n` +
+      `**Grade: ${data.grade}** | Cookies found: ${data.total_cookies}\n\n` +
+      `### Cookies\n${cookieList}\n\n` +
+      `### Findings\n\n${findingsTable}`,
+    );
+  }
+
+  private async checkFormSecurity(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      grade: string;
+      total_forms: number;
+      form_analyses: Array<{
+        form_index: number;
+        action: string;
+        method: string;
+        has_csrf: boolean;
+        has_captcha: boolean;
+        findings: Array<{ issue: string; severity: string; description: string; recommendation: string }>;
+      }>;
+      page_findings: Array<{ issue: string; severity: string; description: string; recommendation: string }>;
+      error?: string;
+    }>('/api/v1/external-scan/forms', { url: input.url });
+
+    if (data.error) {
+      return textResult(`Form security check failed for ${input.url}: ${data.error}`, true);
+    }
+
+    const formSections = (data.form_analyses || []).map((fa) => {
+      const findings = fa.findings.length
+        ? fa.findings.map((f) => `    - [${f.severity}] ${f.issue}: ${f.description}`).join('\n')
+        : '    No issues found';
+      return `  **Form #${fa.form_index + 1}** → ${fa.method} ${fa.action}\n` +
+        `    CSRF: ${fa.has_csrf ? '✅' : '❌'} | CAPTCHA: ${fa.has_captcha ? '✅' : '❌'}\n${findings}`;
+    }).join('\n\n') || '  No forms found';
+
+    const pageFindings = (data.page_findings || [])
+      .map((f) => `  - [${f.severity}] ${f.issue}: ${f.description}`)
+      .join('\n');
+
+    return textResult(
+      `## Form Security Analysis — ${data.url}\n\n` +
+      `**Grade: ${data.grade}** | Forms found: ${data.total_forms}\n\n` +
+      `### Forms\n${formSections}\n` +
+      (pageFindings ? `\n### Page-Level Findings\n${pageFindings}` : ''),
+    );
+  }
+
+  private async checkSsl(
+    input: { url: string },
+  ): Promise<import('../../types/mcp.js').CallToolResult> {
+    const data = await this.client.post<{
+      url: string;
+      grade: string;
+      score: number;
+      certificate: {
+        subject: string;
+        issuer: string;
+        not_before: string;
+        not_after: string;
+        serial: string;
+        self_signed: boolean;
+      } | null;
+      protocol: string;
+      chain_valid: boolean;
+      findings: Array<{ title: string; severity: string; detail: string; recommendation: string }>;
+      error?: string;
+    }>('/api/v1/external-scan/ssl', { url: input.url });
+
+    if (data.error) {
+      return textResult(`SSL check failed for ${input.url}: ${data.error}`, true);
+    }
+
+    const cert = data.certificate;
+    const certInfo = cert
+      ? `### Certificate\n` +
+        `  Subject: ${cert.subject}\n` +
+        `  Issuer: ${cert.issuer}\n` +
+        `  Valid: ${cert.not_before} → ${cert.not_after}\n` +
+        `  Self-signed: ${cert.self_signed ? '⚠️ YES' : 'No'}\n` +
+        `  Chain valid: ${data.chain_valid ? '✅' : '❌'}\n` +
+        `  Protocol: ${data.protocol}`
+      : '  No certificate data available';
+
+    const findingsTable = (data.findings || []).length
+      ? formatTable(
+          ['Severity', 'Finding', 'Recommendation'],
+          data.findings.map((f) => [f.severity, f.title, f.recommendation]),
+        )
+      : 'No findings.';
+
+    return textResult(
+      `## SSL/TLS Analysis — ${data.url}\n\n` +
+      `**Grade: ${data.grade}** (Score: ${data.score}/100)\n\n` +
+      `${certInfo}\n\n` +
+      `### Findings\n\n${findingsTable}`,
     );
   }
 }

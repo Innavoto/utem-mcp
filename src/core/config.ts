@@ -31,6 +31,7 @@ const configSchema = z.object({
       realm: z.string().optional(),
     })
     .optional(),
+  tenantId: z.string(),
   enabledModules: z.array(z.string()).min(1),
   transport: z.enum(['stdio', 'sse']),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']),
@@ -51,6 +52,7 @@ export function loadConfig(): ServerConfig {
     apiPathPrefix: env.UTEM_API_PATH_PREFIX ?? '',
     authMode: (env.UTEM_AUTH_MODE as ServerConfig['authMode']) || 'api-key',
     apiKey: env.UTEM_API_KEY,
+    tenantId: env.UTEM_TENANT_ID || '1',
     oauth:
       env.UTEM_CLIENT_ID && env.UTEM_CLIENT_SECRET
         ? {

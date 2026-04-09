@@ -18,7 +18,7 @@ export class AuthManager {
   async getHeaders(): Promise<Record<string, string>> {
     if (this.config.authMode === 'api-key') {
       if (!this.config.apiKey) throw new AuthError('API key not configured');
-      return { Authorization: `Bearer ${this.config.apiKey}` };
+      return { 'X-API-Key': this.config.apiKey };
     }
 
     // OAuth mode
