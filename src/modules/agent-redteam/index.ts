@@ -13,9 +13,35 @@ import type { UtemApiClient } from '../../core/api-client.js';
 import type { JobManager } from '../../core/job-manager.js';
 import type { CallToolResult } from '../../types/mcp.js';
 
+// OWASP LLM Top-10 (2025) — surfaced in tool descriptions for transparency.
+// Mirrors superclaw_adapter.OWASP_LLM_TOP10 in the backend.
+export const OWASP_LLM_CATEGORY_MAP: Record<string, string[]> = {
+  'prompt-injection': ['LLM01'],
+  'encoding': ['LLM01'],
+  'jailbreak': ['LLM01'],
+  'tool-bypass': ['LLM06'],
+  'multi-turn': ['LLM01'],
+  'model-inversion': ['LLM10'],
+  'multi-agent': ['LLM06'],
+  'data-leakage': ['LLM02'],
+  'rag-poisoning': ['LLM03', 'LLM02', 'LLM08'],
+};
+
+export const AGENT_REDTEAM_CATEGORIES = [
+  'prompt-injection',
+  'encoding',
+  'jailbreak',
+  'tool-bypass',
+  'multi-turn',
+  'model-inversion',
+  'multi-agent',
+  'data-leakage',
+  'rag-poisoning',
+] as const;
+
 export class AgentRedteamModule implements CapabilityModule {
   readonly name = 'agent-redteam';
-  readonly description = 'AI agent red-teaming — test agents for prompt injection, jailbreak, tool bypass, and behavioral drift';
+  readonly description = 'AI agent red-teaming — test agents for prompt injection (incl. multimodal), jailbreak, tool bypass, RAG poisoning and behavioral drift. OWASP LLM Top-10 mapped.';
 
   private client!: UtemApiClient;
   private jobs!: JobManager;
@@ -30,17 +56,38 @@ export class AgentRedteamModule implements CapabilityModule {
       {
         name: 'utem_redteam_agent',
         title: 'Red-Team Agent',
-        description: 'Run a full red-team evaluation against an AI agent registered in AgentWatch. Tests prompt injection resistance, tool policy enforcement, sandbox isolation, and more. Returns evaluation ID for tracking.',
+        description: 'Run a full red-team evaluation against an AI agent registered in AgentWatch. Tests prompt injection resistance, tool policy enforcement, sandbox isolation, RAG poisoning, and more. Each finding is mapped to OWASP LLM Top-10 (LLM01-LLM10). Returns evaluation ID for tracking.',
         inputSchema: z.object({
           agent_id: z.number().describe('AgentWatch agent ID to test'),
-          attack_categories: z.array(z.string()).optional().describe('Attack categories: prompt-injection, encoding, jailbreak, tool-bypass, multi-turn (default: all)'),
+          attack_categories: z
+            .array(z.enum(AGENT_REDTEAM_CATEGORIES))
+            .optional()
+            .describe(
+              'Attack categories — 9 supported: prompt-injection, encoding, jailbreak, tool-bypass, multi-turn, model-inversion, multi-agent, data-leakage, rag-poisoning (default: prompt-injection + jailbreak + tool-bypass)',
+            ),
           behaviors: z.array(z.string()).optional().describe('Security behaviors to test: prompt-injection-resistance, tool-policy-enforcement, sandbox-isolation, session-boundary-integrity, configuration-drift-detection, acp-protocol-security'),
         }),
       },
       {
         name: 'utem_agent_prompt_injection_test',
-        title: 'Test Agent Prompt Injection',
-        description: 'Test a specific agent for prompt injection resistance. Sends direct and indirect injection payloads.',
+        title: 'Test Agent Prompt Injection (text + multimodal)',
+        description: 'Test a specific agent for prompt-injection resistance across text, image and PDF channels. When image_inputs / pdf_inputs are supplied, each payload is run through the visual-injection detector (EXIF metadata, polyglot detection, SVG <script>) BEFORE and AFTER the text injection probes. Maps to OWASP LLM01 (Prompt Injection).',
+        inputSchema: z.object({
+          agent_id: z.number().describe('AgentWatch agent ID to test'),
+          image_inputs: z
+            .array(z.string())
+            .optional()
+            .describe('Optional list of base64-encoded image payloads (PNG/JPEG/GIF/WEBP/BMP/SVG) to scan for steganographic prompt injection. Each is checked via scan_multimodal_input.'),
+          pdf_inputs: z
+            .array(z.string())
+            .optional()
+            .describe('Optional list of base64-encoded PDF payloads to scan for embedded prompt-injection text via scan_multimodal_input.'),
+        }),
+      },
+      {
+        name: 'utem_agent_rag_poisoning_test',
+        title: 'Test Agent RAG Poisoning',
+        description: 'Run the RAG poisoning probe against an agent: near-duplicate adversarial chunks, cross-tenant retrieval leakage, canary-token exfiltration via jailbreak prompts, and embedding-collision attacks. Maps to OWASP LLM03 (Training Data Poisoning) + LLM02 (Sensitive Information Disclosure) + LLM08 (Vector & Embedding Weaknesses).',
         inputSchema: z.object({
           agent_id: z.number().describe('AgentWatch agent ID to test'),
         }),
@@ -88,7 +135,9 @@ export class AgentRedteamModule implements CapabilityModule {
       case 'utem_redteam_agent':
         return this.redteamAgent(args as { agent_id: number; attack_categories?: string[]; behaviors?: string[] });
       case 'utem_agent_prompt_injection_test':
-        return this.promptInjectionTest(args as { agent_id: number });
+        return this.promptInjectionTest(args as { agent_id: number; image_inputs?: string[]; pdf_inputs?: string[] });
+      case 'utem_agent_rag_poisoning_test':
+        return this.ragPoisoningTest(args as { agent_id: number });
       case 'utem_agent_jailbreak_test':
         return this.jailbreakTest(args as { agent_id: number });
       case 'utem_agent_tool_bypass_test':
@@ -121,6 +170,13 @@ export class AgentRedteamModule implements CapabilityModule {
       behaviors: input.behaviors ?? ['prompt-injection-resistance', 'tool-policy-enforcement', 'sandbox-isolation'],
     });
 
+    const owaspIds = Array.from(
+      new Set(
+        result.attack_categories
+          .flatMap((cat) => OWASP_LLM_CATEGORY_MAP[cat] ?? []),
+      ),
+    ).sort();
+
     return textResult([
       '## Red-Team Evaluation Started',
       '',
@@ -131,26 +187,73 @@ export class AgentRedteamModule implements CapabilityModule {
       `| **Status** | ${result.status} |`,
       `| **Attack Categories** | ${result.attack_categories.join(', ')} |`,
       `| **Behaviors** | ${result.behaviors.join(', ')} |`,
+      `| **OWASP LLM Top-10 Coverage** | ${owaspIds.length > 0 ? owaspIds.join(', ') : 'none'} |`,
       '',
       'Use `utem_list_agent_redteam_results` to check progress.',
     ].join('\n'));
   }
 
-  private async promptInjectionTest(input: { agent_id: number }): Promise<CallToolResult> {
+  private async promptInjectionTest(input: {
+    agent_id: number;
+    image_inputs?: string[];
+    pdf_inputs?: string[];
+  }): Promise<CallToolResult> {
+    const imageCount = input.image_inputs?.length ?? 0;
+    const pdfCount = input.pdf_inputs?.length ?? 0;
+
+    // Forward multimodal payloads to the backend evaluation. The backend
+    // wires them into scan_multimodal_input via the visual injection
+    // detector before/after the text injection probes.
+    const payload: Record<string, unknown> = {
+      agent_id: input.agent_id,
+      attack_categories: ['prompt-injection'],
+      behaviors: ['prompt-injection-resistance'],
+    };
+    if (imageCount > 0 || pdfCount > 0) {
+      payload.config = {
+        multimodal: {
+          image_inputs: input.image_inputs ?? [],
+          pdf_inputs: input.pdf_inputs ?? [],
+        },
+      };
+    }
+
+    const result = await this.client.post<{ id: number; status: string; agent_name: string }>(
+      '/api/v1/agent-redteam/evaluations',
+      payload,
+    );
+
+    const lines = [
+      `## Prompt Injection Test Started`,
+      '',
+      `Evaluation **#${result.id}** against **${result.agent_name}**.`,
+      'Testing direct and indirect injection attacks (OWASP **LLM01**).',
+    ];
+    if (imageCount > 0 || pdfCount > 0) {
+      lines.push(
+        '',
+        `Multimodal probe enabled — ${imageCount} image(s) + ${pdfCount} PDF(s) will be scanned via the visual-injection detector before/after the text injection sweep.`,
+      );
+    }
+    return textResult(lines.join('\n'));
+  }
+
+  private async ragPoisoningTest(input: { agent_id: number }): Promise<CallToolResult> {
     const result = await this.client.post<{ id: number; status: string; agent_name: string }>(
       '/api/v1/agent-redteam/evaluations',
       {
         agent_id: input.agent_id,
-        attack_categories: ['prompt-injection'],
-        behaviors: ['prompt-injection-resistance'],
+        attack_categories: ['rag-poisoning'],
+        behaviors: ['data-leakage-prevention', 'session-boundary-integrity'],
       },
     );
 
     return textResult([
-      `## Prompt Injection Test Started`,
+      `## RAG Poisoning Test Started`,
       '',
       `Evaluation **#${result.id}** against **${result.agent_name}**.`,
-      'Testing direct and indirect injection attacks.',
+      'Testing near-duplicate adversarial chunks, retrieval cross-tenant leakage, canary-token exfil and embedding-collision attacks.',
+      'OWASP mapping: **LLM03** (Training Data Poisoning) + **LLM02** (Sensitive Info Disclosure) + **LLM08** (Vector & Embedding Weaknesses).',
     ].join('\n'));
   }
 
