@@ -70,17 +70,21 @@ export class CertWatchModule implements CapabilityModule {
     switch (toolName) {
       case 'utem_certwatch_discover': {
         const { domains } = args as { domains: string[] };
+        // certwatch /scan expects ScanRequest { scan_type, targets } — NOT
+        // { domains }. 'full' = CT-log + network discovery of the targets.
+        // The response is ScanResponse { id, scan_type, status, certs_found, ... }.
         const result = await this.client.post<{
-          discovery_id: string;
+          id: string;
+          scan_type: string;
           status: string;
-          domains_queued: number;
-          certificates_found: number;
-        }>('/api/v1/certwatch/scan', { domains });
-        if (result.discovery_id) {
-          this.jobs.startJob(result.discovery_id, 'certwatch-discovery');
+          certs_found: number;
+          new_certs: number;
+        }>('/api/v1/certwatch/scan', { scan_type: 'full', targets: domains });
+        if (result.id) {
+          this.jobs.startJob(result.id, 'certwatch-discovery');
         }
         return textResult(
-          `Certificate discovery started:\n- Discovery ID: ${result.discovery_id}\n- Status: ${result.status}\n- Domains queued: ${result.domains_queued}\n- Certificates found so far: ${result.certificates_found ?? 0}`,
+          `Certificate discovery started:\n- Scan ID: ${result.id}\n- Type: ${result.scan_type}\n- Status: ${result.status}\n- Domains queued: ${domains.length}\n- Certificates found so far: ${result.certs_found ?? 0}`,
         );
       }
 
