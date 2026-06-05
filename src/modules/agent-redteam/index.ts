@@ -3,7 +3,7 @@
  *
  * Tests agents for: prompt injection, jailbreak, tool bypass,
  * encoding obfuscation, and multi-turn escalation.
- * Proxies to ctem-backend /api/v1/agent-redteam/ endpoints.
+ * Proxies to utem-platform-backend /api/v1/agent-redteam/ endpoints.
  */
 
 import { z } from 'zod';

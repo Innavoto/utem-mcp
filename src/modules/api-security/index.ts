@@ -1,6 +1,6 @@
 /**
  * ApiSecurityModule — API security testing, discovery, and posture management.
- * Targets ctem-apiwatch via the proxy at /api/v1/api-security/*.
+ * Targets utem-apiwatch via the proxy at /api/v1/api-security/*.
  */
 
 import { z } from 'zod';
@@ -153,7 +153,7 @@ export class ApiSecurityModule implements CapabilityModule {
     switch (toolName) {
       case 'utem_create_api_target': {
         const { url, name } = args as { url: string; name: string };
-        // Backend (ctem-apiwatch) expects field 'base_url', not 'url'
+        // Backend (utem-apiwatch) expects field 'base_url', not 'url'
         const result = await this.client.post<{ id: string; name: string; base_url: string; status: string }>(
           '/api/v1/api-security/targets',
           { base_url: url, name },
