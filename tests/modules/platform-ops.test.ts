@@ -127,8 +127,8 @@ describe('PlatformOpsModule', () => {
         })
         .mockResolvedValueOnce({
           items: [
-            { name: 'ctem-backend', port: 8000, status: 'up', category: 'Core Platform', last_heartbeat: null },
-            { name: 'ctem-apm', port: 8003, status: 'up', category: 'Core Platform', last_heartbeat: null },
+            { name: 'utem-platform-backend', port: 8000, status: 'up', category: 'Core Platform', last_heartbeat: null },
+            { name: 'utem-apm', port: 8003, status: 'up', category: 'Core Platform', last_heartbeat: null },
           ],
           total: 2,
         });
@@ -142,8 +142,8 @@ describe('PlatformOpsModule', () => {
       const text = result.content[0].text as string;
       expect(text).toContain('Platform Health');
       expect(text).toContain('OPERATIONAL');
-      expect(text).toContain('ctem-backend');
-      expect(text).toContain('ctem-apm');
+      expect(text).toContain('utem-platform-backend');
+      expect(text).toContain('utem-apm');
     });
 
     it('handles empty services array gracefully', async () => {

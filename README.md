@@ -258,7 +258,7 @@ Claude / AI Assistant
   UTEM API Client (axios, auth, cache, rate-limit)
         |
   UTEM Platform APIs
-  (ctem-backend, ctem-apm, ctem-apiwatch, ctem-multitenant)
+  (utem-platform-backend, utem-apm, utem-apiwatch, utem-platform-multitenant)
 ```
 
 The server uses a modular architecture where each capability module registers its own tools and handles API calls independently. The shared API client provides authentication, caching, and rate limiting. A job manager tracks long-running operations (scans, discovery, analysis) across all modules.

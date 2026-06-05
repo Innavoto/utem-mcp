@@ -14,8 +14,8 @@
   UTEM Platform — Unified Threat Exposure Management by Innavoto Technologies
   Stack: FastAPI · Next.js · PostgreSQL · Neo4j · K3s (ctem-node-0,
   asia-south1-a)
-  Services: ctem-backend:8000 · ctem-apm:8003 · ctem-apiwatch:8060 ·
-  ctem-admin-react:3000
+  Services: utem-platform-backend:8000 · utem-apm:8003 · utem-apiwatch:8060 ·
+  utem-ui-admin:3000
   Sprints: All 10 complete ✓  |  Repo: github.com/Innavoto/ctem-*
 
 > /resume                                                                       

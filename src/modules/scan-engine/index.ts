@@ -1,5 +1,5 @@
 /**
- * ScanEngineModule — wraps ctem-backend scan APIs.
+ * ScanEngineModule — wraps utem-platform-backend scan APIs.
  *
  * Tools: 15 (scan CRUD, CVE scanner, scan schedules)
  */

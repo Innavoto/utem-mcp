@@ -1,7 +1,7 @@
 /**
  * AttackPathModule — MCP tools for the UTEM Attack Path Modeling (APM) service.
  *
- * All endpoints target ctem-apm, proxied via ctem-backend at /api/v1/apm/*.
+ * All endpoints target utem-apm, proxied via utem-platform-backend at /api/v1/apm/*.
  */
 
 import { z } from 'zod';
