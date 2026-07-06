@@ -2,6 +2,23 @@
   "name": "utem-mcp",
   "version": "1.0.0",
   "description": "UTEM MCP Server — Unified Threat Exposure Management for Claude",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "security",
+    "utem",
+    "vulnerability-management",
+    "threat-exposure-management"
+  ],
+  "homepage": "https://github.com/Innavoto/utem-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/Innavoto/utem-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Innavoto/utem-mcp.git"
+  },
   "author": "Innavoto Technologies",
   "license": "MIT",
   "type": "module",
@@ -10,6 +27,17 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "dist",
     "README.md",

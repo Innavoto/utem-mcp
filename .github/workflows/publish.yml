@@ -1,0 +1,76 @@
+name: Publish to npm
+
+# GATED — this workflow never runs on a normal push/PR.
+# It only executes when a human either:
+#   1. Pushes a tag matching v*.*.* (e.g. `git tag v1.1.0 && git push origin v1.1.0`), or
+#   2. Manually triggers it from the Actions tab (workflow_dispatch).
+# The publish job additionally requires the repo secret `NPM_TOKEN` to be
+# configured — without it, `npm publish` fails closed. No secret is
+# provisioned by this PR; packaging config only, no real publish is triggered.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "publish" to confirm you intend to publish to npm'
+        required: true
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Pack (dry run)
+        run: npm pack --dry-run
+
+  publish:
+    name: Publish to npm
+    needs: verify
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.confirm == 'publish'
+    environment: npm-publish
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Publish
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
