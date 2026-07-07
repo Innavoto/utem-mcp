@@ -4,3 +4,7 @@ dist/
 *.log
 coverage/
 .DS_Store
+
+# stray Claude Code session transcript — never commit
+utem-mcp.txt
+*.session.txt
