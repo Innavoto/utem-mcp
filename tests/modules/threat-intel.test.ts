@@ -202,7 +202,7 @@ describe('ThreatIntelModule', () => {
       expect(client.post).toHaveBeenCalledWith('/api/v1/hunt-ai/sessions', {
         name: 'Threat Hunt: Find lateral movement indicators',
         allowed_targets: ['network'],
-        mode: 'auto',
+        mode: 'automated',
         workflow: 'full_auto',
       });
       expect(jobManager.startJob).toHaveBeenCalledWith('hunt-1', 'threat-hunt');

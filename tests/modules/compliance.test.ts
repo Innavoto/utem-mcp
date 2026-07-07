@@ -85,43 +85,45 @@ describe('ComplianceModule', () => {
   // -----------------------------------------------------------------------
 
   describe('handleToolCall("utem_get_compliance_scores")', () => {
-    it('calls client.get with /api/v1/compliance/scores', async () => {
+    it('calls client.get with /api/v1/compliance/frameworks', async () => {
       (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        scores: [
-          { framework: 'SOC2', score: 85, grade: 'B+', controls_passing: 42, controls_total: 50 },
-          { framework: 'ISO27001', score: 72, grade: 'B', controls_passing: 90, controls_total: 125 },
+        items: [
+          { id: 1, name: 'SOC2', display_name: 'SOC 2', enabled: true, total_controls: 50 },
+          { id: 2, name: 'ISO27001', display_name: 'ISO 27001', enabled: true, total_controls: 125 },
         ],
+        total: 2,
       });
 
       const result = await mod.handleToolCall('utem_get_compliance_scores', {});
 
-      expect(client.get).toHaveBeenCalledWith('/api/v1/compliance/scores', {});
+      expect(client.get).toHaveBeenCalledWith('/api/v1/compliance/frameworks', {});
       expect(result.isError).toBeFalsy();
-      expect(result.content[0].text).toContain('Compliance Scores');
+      expect(result.content[0].text).toContain('Compliance Frameworks');
       expect(result.content[0].text).toContain('SOC2');
       expect(result.content[0].text).toContain('ISO27001');
     });
 
     it('passes framework filter when provided', async () => {
       (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        scores: [
-          { framework: 'PCI-DSS', score: 90, grade: 'A', controls_passing: 45, controls_total: 50 },
+        items: [
+          { id: 3, name: 'PCI-DSS', display_name: 'PCI DSS', enabled: true, total_controls: 50 },
         ],
+        total: 1,
       });
 
       await mod.handleToolCall('utem_get_compliance_scores', { framework: 'PCI-DSS' });
 
-      expect(client.get).toHaveBeenCalledWith('/api/v1/compliance/scores', { framework: 'PCI-DSS' });
+      expect(client.get).toHaveBeenCalledWith('/api/v1/compliance/frameworks', { framework: 'PCI-DSS' });
     });
 
     it('returns empty message when no scores available', async () => {
       (client.get as ReturnType<typeof vi.fn>).mockResolvedValue({
-        scores: [],
+        items: [],
       });
 
       const result = await mod.handleToolCall('utem_get_compliance_scores', {});
 
-      expect(result.content[0].text).toContain('No compliance scores available');
+      expect(result.content[0].text).toContain('No compliance frameworks available');
     });
   });
 
@@ -139,7 +141,7 @@ describe('ComplianceModule', () => {
 
       const result = await mod.handleToolCall('utem_get_compliance_gaps', { framework: 'SOC2' });
 
-      expect(client.get).toHaveBeenCalledWith('/api/v1/compliance/gaps', { framework: 'SOC2' });
+      expect(client.get).toHaveBeenCalledWith('/api/v1/compliance/stats', { framework: 'SOC2' });
       expect(result.isError).toBeFalsy();
       expect(result.content[0].text).toContain('Compliance Gaps');
       expect(result.content[0].text).toContain('CC6.1');
@@ -152,7 +154,7 @@ describe('ComplianceModule', () => {
 
       const result = await mod.handleToolCall('utem_get_compliance_gaps', {});
 
-      expect(result.content[0].text).toContain('No compliance gaps found');
+      expect(result.content[0].text).toContain('No compliance gap data available');
     });
   });
 
@@ -172,7 +174,7 @@ describe('ComplianceModule', () => {
         framework: 'SOC2',
       });
 
-      expect(client.post).toHaveBeenCalledWith('/api/v1/compliance/assess', {
+      expect(client.post).toHaveBeenCalledWith('/api/v1/compliance/seed', {
         framework: 'SOC2',
       });
       expect(jobManager.startJob).toHaveBeenCalledWith('assess-1', 'compliance-assessment');

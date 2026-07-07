@@ -48,9 +48,9 @@ describe('ScanEngineModule', () => {
   // -----------------------------------------------------------------------
 
   describe('getTools()', () => {
-    it('returns exactly 23 tools', () => {
+    it('returns exactly 26 tools', () => {
       const tools = mod.getTools();
-      expect(tools).toHaveLength(23);
+      expect(tools).toHaveLength(26);
     });
 
     it('all tool names start with "utem_"', () => {
@@ -166,8 +166,9 @@ describe('ScanEngineModule', () => {
       });
 
       expect(client.post).toHaveBeenCalledWith('/api/v1/scans/start', {
-        target: '10.0.0.1',
-        scan_type: 'full',
+        scanname: 'UTEM Scan: 10.0.0.1',
+        scantarget: '10.0.0.1',
+        usecase: 'all',
         modules: ['nmap'],
       });
       expect(jobManager.startJob).toHaveBeenCalledWith('scan-123', 'scan');
