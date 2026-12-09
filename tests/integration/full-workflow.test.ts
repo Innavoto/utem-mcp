@@ -78,8 +78,8 @@ describe('ModuleRegistry — all 8 modules', () => {
     expect(registry.moduleCount).toBe(8);
   });
 
-  it('exposes exactly 108 tools in total', () => {
-    expect(registry.toolCount).toBe(108);
+  it('exposes exactly 111 tools in total', () => {
+    expect(registry.toolCount).toBe(111);
   });
 
   it('all tool names are unique (no duplicates)', () => {
@@ -197,8 +197,9 @@ describe('Cross-module workflow — Full Threat Assessment', () => {
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toContain('Scan Started');
     expect(client.post).toHaveBeenCalledWith('/api/v1/scans/start', {
-      target: '10.0.0.1',
-      scan_type: 'full',
+      scanname: 'UTEM Scan: 10.0.0.1',
+      scantarget: '10.0.0.1',
+      usecase: 'all',
       modules: ['nmap', 'nuclei'],
     });
     expect(jobManager.startJob).toHaveBeenCalledWith('scan-001', 'scan');
@@ -259,7 +260,7 @@ describe('Cross-module workflow — Full Threat Assessment', () => {
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toBeTruthy();
     expect(client.get).toHaveBeenCalledWith(
-      '/api/v1/compliance/scores',
+      '/api/v1/compliance/frameworks',
       expect.objectContaining({}),
     );
   });
@@ -447,8 +448,8 @@ describe('Module isolation — partial registration', () => {
     expect(registry.moduleCount).toBe(2);
   });
 
-  it('exposes only tools from scan-engine (23) and exposure-manager (12)', () => {
-    expect(registry.toolCount).toBe(35);
+  it('exposes only tools from scan-engine (26) and exposure-manager (12)', () => {
+    expect(registry.toolCount).toBe(38);
   });
 
   it('scan-engine tools are callable', async () => {

@@ -103,6 +103,8 @@ describe('AttackPathModule', () => {
       expect(client.post).toHaveBeenCalledWith('/api/v1/apm/attack-paths/generate', {
         source_asset: 'web-server',
         target_asset: 'db-server',
+        entry_points: ['web-server'],
+        critical_assets: ['db-server'],
       });
       expect(result.isError).toBeFalsy();
       expect(result.content[0].text).toContain('Attack Paths Generated');
