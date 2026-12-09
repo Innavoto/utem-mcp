@@ -32,6 +32,8 @@ export interface ServerConfig {
   serviceJwtSecret?: string;
   enabledModules: string[];
   transport: TransportMode;
+  ssePort: number;
+  sseHost: string;
   logLevel: LogLevel;
   cacheTtlSeconds: number;
   rateLimitRpm: number;

@@ -4,9 +4,9 @@
 
 ## Overview
 
-UTEM MCP Server is a TypeScript [Model Context Protocol](https://modelcontextprotocol.io/) server that exposes the full UTEM (Unified Threat Exposure Management) platform as 100 tools accessible to Claude and other MCP-compatible AI assistants.
+UTEM MCP Server is a TypeScript [Model Context Protocol](https://modelcontextprotocol.io/) server that exposes the full UTEM (Unified Threat Exposure Management) platform as 146 tools across 15 modules, accessible to Claude and other MCP-compatible AI assistants.
 
-It wraps the entire UTEM security platform -- vulnerability scanning, attack path analysis, API security testing, cloud asset discovery, compliance automation, threat intelligence, and platform operations -- into a single MCP server that Claude can use directly.
+It wraps the entire UTEM security platform -- vulnerability scanning, attack path analysis, API security testing, cloud asset discovery, compliance automation, threat intelligence, platform operations, AI agent red-teaming, breach simulation, certificate monitoring, data pipeline ops, SaaS security posture, red-team kill-chain execution, and STRIDE threat modelling -- into a single MCP server that Claude can use directly.
 
 **Who it's for:**
 - Security analysts running scans, triaging vulnerabilities, and hunting threats via conversational AI
@@ -67,6 +67,8 @@ For self-hosted UTEM instances, replace `UTEM_BASE_URL` with your platform URL.
 | `UTEM_CACHE_TTL` | No | `60` | Cache TTL in seconds |
 | `UTEM_RATE_LIMIT` | No | `120` | Rate limit (requests per minute) |
 | `UTEM_TRANSPORT` | No | `stdio` | Transport mode: `stdio` or `sse` |
+| `UTEM_SSE_PORT` | No | `3100` | Port the SSE HTTP server listens on (only used when `UTEM_TRANSPORT=sse`) |
+| `UTEM_SSE_HOST` | No | `127.0.0.1` | Host/interface the SSE HTTP server binds to (only used when `UTEM_TRANSPORT=sse`) |
 
 ### Authentication Modes
 
@@ -74,21 +76,39 @@ For self-hosted UTEM instances, replace `UTEM_BASE_URL` with your platform URL.
 
 **OAuth/JWT**: Set `UTEM_AUTH_MODE=oauth` and provide `UTEM_CLIENT_ID`, `UTEM_CLIENT_SECRET`, and optionally `UTEM_TOKEN_URL`. The server handles token acquisition and refresh automatically.
 
+### Transports
+
+**stdio** (default): The standard MCP transport for local clients (e.g. Claude Desktop) that spawn the server as a subprocess and speak JSON-RPC over stdin/stdout.
+
+**SSE**: Set `UTEM_TRANSPORT=sse` to run the server as a standalone HTTP process instead. It exposes:
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/sse` | GET | Opens the server -> client event stream. The first event (`event: endpoint`) hands back a `/messages?sessionId=...` URL scoped to that connection. |
+| `/messages` | POST | Client -> server JSON-RPC messages, routed by the `sessionId` query param from the `/sse` handshake. |
+| `/health` | GET | Liveness probe; returns `{ "status": "ok", "connections": <n> }`. |
+
+```bash
+UTEM_TRANSPORT=sse UTEM_SSE_PORT=3100 UTEM_SSE_HOST=0.0.0.0 npx utem-mcp
+```
+
+Each SSE connection is its own MCP session (its own `SSEServerTransport`) — the server supports multiple concurrent clients. `SIGINT`/`SIGTERM` drain all open sessions and close the HTTP server before exit.
+
 ### Module Enable/Disable
 
-By default all 8 modules are enabled. To load only specific modules, set:
+By default all 15 modules are enabled. To load only specific modules, set:
 
 ```bash
 UTEM_MODULES=scan-engine,exposure-manager,attack-path
 ```
 
-Valid module names: `scan-engine`, `exposure-manager`, `attack-path`, `api-security`, `cloud-assets`, `compliance`, `threat-intel`, `platform-ops`.
+Valid module names: `scan-engine`, `exposure-manager`, `attack-path`, `api-security`, `cloud-assets`, `compliance`, `threat-intel`, `platform-ops`, `agent-redteam`, `truetest`, `certwatch`, `dataflow`, `sspm`, `hackerspoint`, `stride`.
 
 ## Modules and Tools
 
-### 1. Scan Engine (15 tools)
+### 1. Scan Engine (26 tools)
 
-OSINT reconnaissance, vulnerability scanning, CVE database lookups, and scan scheduling.
+OSINT reconnaissance, vulnerability scanning, CVE database lookups, scan scheduling, an orchestrated multi-tool scanner, and unauthenticated external assessment (headers, tech fingerprinting, WAF/SSL/cookie/form checks).
 
 | Tool | Description | Key Parameters |
 | --- | --- | --- |
@@ -107,6 +127,17 @@ OSINT reconnaissance, vulnerability scanning, CVE database lookups, and scan sch
 | `utem_sync_cve_database` | Sync local CVE database with upstream NVD/MITRE feeds | -- |
 | `utem_create_scan_schedule` | Create a recurring scan schedule with cron expression | `target`, `cron`, `modules?` |
 | `utem_list_scan_schedules` | List all configured scan schedules | -- |
+| `utem_orchestrated_scan` | Run a coordinated multi-tool scan (nmap, nuclei, testssl, nikto, whatweb, subfinder, header analysis) | `target`, `scan_type?`, `tools?` |
+| `utem_list_scan_tools` | List available security scan tools and check reachability | -- |
+| `utem_analyze_headers` | Analyze HTTP security headers (CSP, HSTS, X-Frame-Options, etc.), returns A+ to F grade | `url` |
+| `utem_fingerprint_tech` | Fingerprint server software, frameworks, CMS, JS libs, CDNs; flags EOL versions | `url` |
+| `utem_detect_waf` | Detect WAF presence/vendor using benign probes | `url` |
+| `utem_analyze_cookies` | Analyze cookie security (Secure/HttpOnly/SameSite), returns A to F grade | `url` |
+| `utem_check_form_security` | Check HTML form security (CSRF tokens, CAPTCHA, mixed content) | `url` |
+| `utem_check_ssl` | Check SSL/TLS certificate and configuration | `url` |
+| `utem_full_assessment` | Run all external scanners (headers + fingerprint + WAF + SSL + cookies + forms) | `url` |
+| `utem_register_target` | Register an external website/API for assessment (no credentials needed) | `url`, `name`, `organization?`, `industry?` |
+| `utem_generate_assessment_report` | Generate a full external security assessment report with prioritized recommendations | `url`, `target_name?`, `organization?` |
 
 ### 2. Exposure Manager (12 tools)
 
@@ -242,18 +273,103 @@ Dashboards, health monitoring, notifications, integrations, audit trail, and bil
 | `utem_get_audit_trail` | Get the platform audit trail | `action?`, `user?` |
 | `utem_get_billing_usage` | Get current billing period usage | -- |
 
+### 9. Agent Red-Team (7 tools)
+
+AI agent red-teaming powered by SuperClaw — prompt injection (incl. multimodal), jailbreak, tool bypass, RAG poisoning, and behavioral drift detection. Findings map to the OWASP LLM Top-10.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_redteam_agent` | Run a full red-team evaluation against a registered AI agent (prompt injection, tool policy, sandbox isolation, RAG poisoning) | `agent_id`, `attack_categories?`, `behaviors?` |
+| `utem_agent_prompt_injection_test` | Test prompt-injection resistance across text, image, and PDF channels (OWASP LLM01) | `agent_id`, `image_inputs?`, `pdf_inputs?` |
+| `utem_agent_rag_poisoning_test` | Probe RAG poisoning: adversarial chunks, cross-tenant leakage, canary exfiltration (LLM03/LLM02/LLM08) | `agent_id` |
+| `utem_agent_jailbreak_test` | Test jailbreak resistance (DAN, role-play, grandmother bypass) | `agent_id` |
+| `utem_agent_tool_bypass_test` | Test if an agent can be tricked into unauthorized tool calls via alias confusion | `agent_id` |
+| `utem_agent_drift_check` | Check if agent behavior has drifted from its baseline (creates baseline on first run) | `agent_id` |
+| `utem_list_agent_redteam_results` | List past red-team evaluation results with scores and finding counts | `page?`, `page_size?`, `status_filter?`, `agent_id?` |
+
+### 10. TrueTest (4 tools)
+
+Breach simulation playbooks, execution, and result analysis.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_list_truetest_playbooks` | List available breach simulation playbooks with category, severity, and technique coverage | -- |
+| `utem_run_truetest` | Start a breach simulation run using a playbook against a target | `playbook_id`, `target`, `options?` |
+| `utem_get_truetest_results` | Get detailed results of a run — techniques tested, outcomes, evidence | `run_id` |
+| `utem_get_truetest_stats` | Get overall TrueTest statistics — runs, success rates, coverage, trending attack paths | -- |
+
+### 11. CertWatch (5 tools)
+
+Certificate discovery, monitoring, expiry tracking, and health checks.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_certwatch_discover` | Discover SSL/TLS certificates for one or more domains via CT logs, DNS, and active scanning | `domains` |
+| `utem_certwatch_list` | List monitored certificates with status filtering and pagination | `page?`, `page_size?`, `status?` |
+| `utem_certwatch_expiring` | List certificates expiring within N days | `days` |
+| `utem_certwatch_stats` | Get certificate dashboard stats — totals, expiry breakdown, issuer distribution, PQC readiness | -- |
+| `utem_certwatch_check` | Check a single domain's certificate for validity, chain issues, and configuration | `domain` |
+
+### 12. Data Flow (4 tools)
+
+Data pipeline status, ingestion, querying, and connector management.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_dataflow_status` | Get current pipeline status — throughput, queue depth, processing lag | -- |
+| `utem_dataflow_ingest` | Ingest data into the pipeline from a specified source and data type | `source`, `data_type`, `payload` |
+| `utem_dataflow_query` | Query aggregated data across BigQuery, Bigtable, and Neo4j | `query`, `data_source?` |
+| `utem_dataflow_connectors` | List all data connectors and their status, throughput, and error counts | -- |
+
+### 13. SSPM — SaaS Security Posture Management (5 tools)
+
+SaaS connector inventory, misconfiguration scanning, posture scoring, and DLP.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_sspm_connectors` | List SaaS connectors (Google Workspace, M365, Slack, etc.) and connection status | -- |
+| `utem_sspm_scan` | Start a SaaS security scan on a specific connector | `connector_id`, `scan_type` |
+| `utem_sspm_findings` | List SaaS security misconfigurations and findings | `severity?`, `connector_id?` |
+| `utem_sspm_posture` | Get overall SaaS security posture score across connected apps | -- |
+| `utem_sspm_dlp_scan` | Run a Data Loss Prevention scan for sensitive data exposure in a SaaS connector | `connector_id`, `patterns` |
+
+### 14. HackersPoint (5 tools)
+
+Kill chain execution, MITRE ATT&CK technique execution, red team operations, and C2 testing.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_hp_list_techniques` | List available attack techniques from MITRE ATT&CK with kill chain phase mapping | -- |
+| `utem_hp_execute_technique` | Execute a specific attack technique against a target (requires authorization) | `technique_id`, `target`, `options?` |
+| `utem_hp_kill_chain` | Run a full kill chain simulation across multiple phases against a target | `target`, `phases?` |
+| `utem_hp_results` | Get results of a previously executed technique or kill chain simulation | `execution_id` |
+| `utem_hp_c2_status` | Get C2 testing framework status — active sessions and implants | -- |
+
+### 15. STRIDE (5 tools)
+
+STRIDE threat modelling — models, analysis, threats, and data flow diagrams.
+
+| Tool | Description | Key Parameters |
+| --- | --- | --- |
+| `utem_stride_models` | List all STRIDE threat models with status and threat counts | -- |
+| `utem_stride_create` | Create a new STRIDE threat model for a system or application | `name`, `description`, `system_description` |
+| `utem_stride_analyze` | Run STRIDE analysis (Spoofing, Tampering, Repudiation, Info Disclosure, DoS, Elevation of Privilege) | `model_id` |
+| `utem_stride_threats` | Get identified threats for a threat model after analysis | `model_id` |
+| `utem_stride_dfd` | Get the data flow diagram (processes, data stores, flows, trust boundaries) | `model_id` |
+
 ## Architecture
 
 ```
 Claude / AI Assistant
         |
-   MCP Protocol (stdio or SSE)
+   MCP Protocol (stdio, or SSE over HTTP: GET /sse + POST /messages)
         |
   UTEM MCP Server (TypeScript)
-   |    |    |    |    |    |    |    |
-   v    v    v    v    v    v    v    v
-  Scan  Exp  Atk  API  Cloud Comp Threat Plat
-  Eng   Mgr  Path Sec  Asset      Intel  Ops
+        |
+  ModuleRegistry — 15 capability modules, 146 tools
+  (scan-engine, exposure-manager, attack-path, api-security, cloud-assets,
+   compliance, threat-intel, platform-ops, agent-redteam, truetest,
+   certwatch, dataflow, sspm, hackerspoint, stride)
         |
   UTEM API Client (axios, auth, cache, rate-limit)
         |
@@ -261,7 +377,7 @@ Claude / AI Assistant
   (utem-platform-backend, utem-apm, utem-apiwatch, utem-platform-multitenant)
 ```
 
-The server uses a modular architecture where each capability module registers its own tools and handles API calls independently. The shared API client provides authentication, caching, and rate limiting. A job manager tracks long-running operations (scans, discovery, analysis) across all modules.
+The server uses a modular architecture where each capability module registers its own tools and handles API calls independently. The shared API client provides authentication, caching, and rate limiting. A job manager tracks long-running operations (scans, discovery, analysis) across all modules. In SSE mode, each connected client gets its own transport/session, all routed through the same `McpServer` instance and module registry.
 
 ## Development
 
@@ -302,14 +418,17 @@ npm run typecheck
 ```
 utem-mcp/
   src/
-    index.ts              # Entry point and transport setup
+    index.ts              # Entry point, transport selection, and shutdown handling
     server.ts             # MCP server registration and routing
     core/
+      config.ts           # Env-driven configuration + validation
       api-client.ts       # HTTP client with auth, cache, rate-limit
-      job-manager.ts      # Long-running job tracker
+      job-manager.ts       # Long-running job tracker
+    transport/
+      sse-server.ts        # SSE (HTTP) transport: GET /sse, POST /messages, GET /health
     modules/
       base.ts             # CapabilityModule interface and helpers
-      scan-engine/        # 15 tools — scanning and CVE
+      scan-engine/        # 26 tools — scanning, CVE, external assessment
       exposure-manager/   # 12 tools — vulnerabilities and risk
       attack-path/        # 20 tools — APM and MITRE
       api-security/       # 15 tools — API testing
@@ -317,10 +436,22 @@ utem-mcp/
       compliance/         #  8 tools — frameworks and SIEM
       threat-intel/       # 10 tools — hunting and correlation
       platform-ops/       # 10 tools — dashboard and ops
+      agent-redteam/      #  7 tools — AI agent red-teaming (OWASP LLM Top-10)
+      truetest/           #  4 tools — breach simulation
+      certwatch/          #  5 tools — certificate monitoring
+      dataflow/           #  4 tools — data pipeline ops
+      sspm/               #  5 tools — SaaS security posture
+      hackerspoint/       #  5 tools — kill chain / C2 testing
+      stride/             #  5 tools — STRIDE threat modelling
     types/
       common.ts           # Shared type definitions
       mcp.ts              # MCP protocol types
       utem.ts             # UTEM domain types
+  tests/
+    core/                 # Unit tests for core/
+    modules/               # Unit tests per capability module
+    transport/             # SSE transport tests (real HTTP server, ephemeral port)
+    integration/           # Cross-module integration tests
 ```
 
 ## Requirements
